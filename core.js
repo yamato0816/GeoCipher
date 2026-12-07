@@ -83,7 +83,7 @@ const mate=(p,reverse)=>reverse?flipProfile(p):oppositeProfile(p);
 const same=(a,b)=>a.every((v,i)=>v===b[i]);
 function sideProfiles(tiles){return [[tiles[0].e[0],tiles[1].e[0]],[tiles[1].e[1],tiles[3].e[1]],[tiles[2].e[2],tiles[3].e[2]],[tiles[0].e[3],tiles[2].e[3]]]}
 function boundaryCell(n,s,p,out){return s===0?[p,out?0:1]:s===1?[out?n-1:n-2,p]:s===2?[p,out?n-1:n-2]:[out?0:1,p]}
-const profileOffset=n=>n>=22?(n-12)/2:3;
+const profileOffset=n=>[22,24,42,44,64,84].includes(n)?(n-12)/2:3;
 function putProfile(m,s,k){for(let i=0;i<12;i++)if(Math.abs(k)&(1<<i)){let [x,y]=boundaryCell(m.length,s,i+profileOffset(m.length),k>0);m[y][x]=k>0?1:0}}
 function getProfiles(m){return [0,1,2,3].map(s=>{
  let a=0,b=0;for(let i=0;i<12;i++){let p=i+profileOffset(m.length),[x,y]=boundaryCell(m.length,s,p,true),[u,v]=boundaryCell(m.length,s,p,false);if(m[y][x])a|=1<<i;if(!m[v][u])b|=1<<i}
