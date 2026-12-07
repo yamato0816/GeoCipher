@@ -68,12 +68,14 @@ function scene(d,stage,progress,options={}){
  const joinEnd=split?.36:0,insert=stage===3?clamp((progress-joinEnd)/(1-joinEnd)):stage===4?1:0;
  const close=d.socket?(stage===4?1:stage===3?ease((insert-.80)/.16):0):1;
  const lidOpen=stage===4?1-ease(progress/.30):1;
+ // Keep every aperture dark until assembly AND the reading demonstration finish.
+ const glow=stage===4?ease((progress-.80)/.16):0;
  const exteriorPhase=stage===4&&d.direct&&progress>=.34&&progress<.55;
  const extIndex=10,activeFace=exteriorPhase?axes[extIndex/2]:null;
  const scanIndex=stage===4&&!exteriorPhase&&progress>=.55&&progress<.80?Math.floor((n-1)/2):null;
  const add=(m,model,color,alpha,name,emissive=false)=>out.push({m,model:mul(mirror,model),color,alpha,name,emissive});
  function light(parent,x,y,z,sx,sy,thick,active=false){
-  if(exporting)return;
+  if(exporting||glow<=0)return;
   // A small luminous cell inside the actual aperture, with soft larger
   // translucent halos. Light geometry is visual only and never exported.
   const c=active?[1,.85,.39]:[.30,1,.79],size=active?.72:.50;
@@ -121,7 +123,7 @@ function scene(d,stage,progress,options={}){
  // Objects are never scaled into or deleted from the actual assembly scene.
  function waitSheet(k,partsProgress=1,active=false){waiting.push({k,partsProgress,active})}
  function finish(mode,label,detail,placed,active=-1){
-  return {objects:out,waiting,mode,label,detail,placed,total:n,active}
+  return {objects:out,waiting,mode,label,detail,placed,total:n,active,glow}
  }
  if(stage===1){
   // All six faces stay visible. Complete their joins one face at a time.
@@ -169,7 +171,7 @@ function scene(d,stage,progress,options={}){
    if(exteriorPhase){label="3D / DIRECT SURFACE READ";detail="外壁のデータ穴 · HEX "+d.faces[activeFace].dataHoles[extIndex%2].value.toString(16).toUpperCase()}
    else if(d.direct&&scanIndex!==null){label="3D / DIRECT HOLE READ";detail="内部のデータ穴 · HEX "+d.sheets[scanIndex].values[0].toString(16).toUpperCase()}
    else{label=geometry?"3D / LEGACY OFFSET READ":"3D / HOLE READ";detail=d.holes+" 個のデータ穴を読み取り"}
-  }else{label="3D / GEOMETRY DECODED";detail=(d.direct?d.outerDataCount+" 外壁 + ":"")+d.holes+" 内部の穴 · CRC 検証済み"}
+  }else{label=progress<.96?"3D / FINAL ILLUMINATION":"3D / GEOMETRY DECODED";detail=(d.direct?d.outerDataCount+" 外壁 + ":"")+d.holes+" 内部の穴 · CRC 検証済み"}
  }
  return finish("cube",label,detail,placed,active)
 }
@@ -222,6 +224,16 @@ function pageScene(d,source,progress,aspect){
  const detail=progress<.25?"輪郭の位置を保ったまま厚みを生成":progress<.55?"元ページの形状から接合先へ移動":"外枠 "+Math.min(6,Math.floor(join*7))+" / 6 面";
  return {objects:out,waiting:d.sheets.map((_,k)=>({k})),mode:"source",label,detail,placed:0,total:d.sheets.length}
 }
+// The model is built around world origin (0,0,0). Orbit around that fixed
+// point, rather than an offset chosen to frame the temporary open lid.
+function orbitCamera(mode,aspect,yaw,pitch,zoom=1,open=false){
+ const angle=.76,galleryDistance=aspect<1.05?Math.max(10.5,6.6/aspect):Math.max(8.0,10.4/aspect);
+ const cubeDistance=open?Math.max(8.5,8.8/aspect):Math.max(6.7,7.3/aspect),boardDistance=Math.max(4.6,4.6/aspect);
+ const dist=(mode==="gallery"?galleryDistance:mode==="board"?boardDistance:cubeDistance)/zoom;
+ const target=[0,0,0],a=mode==="gallery"||mode==="board"?yaw*.42:yaw,b=mode==="gallery"||mode==="board"?pitch*.58:pitch;
+ const eye=[Math.sin(a)*Math.cos(b)*dist,Math.sin(b)*dist,Math.cos(a)*Math.cos(b)*dist];
+ return {eye,target,dist,vp:mul(projection(angle,aspect,.03,100),view(eye,target))}
+}
 function shader(gl,kind,src){
  let s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s
 }
@@ -235,9 +247,9 @@ function create(canvas){
  // Batched screen-space light sprites at true 3D hole centers. Drawn after
  // the translucent shell so the interior points remain visible through it.
  const pvs=shader(gl,gl.VERTEX_SHADER,"attribute vec3 aP;attribute vec3 aC;uniform mat4 uVP;uniform float uSize;varying vec3 vC;void main(){vC=aC;gl_Position=uVP*vec4(aP,1.0);gl_PointSize=uSize;}");
- const pfs=shader(gl,gl.FRAGMENT_SHADER,"precision mediump float;varying vec3 vC;void main(){float r=length(gl_PointCoord-vec2(.5))*2.0;float halo=exp(-r*r*5.0)*.65;float core=1.0-smoothstep(.18,.42,r);float a=max(halo,core);if(r>1.0)discard;gl_FragColor=vec4(mix(vC,vec3(1.0),core*.65),a);}");
+ const pfs=shader(gl,gl.FRAGMENT_SHADER,"precision mediump float;varying vec3 vC;uniform float uGlow;void main(){float r=length(gl_PointCoord-vec2(.5))*2.0;float halo=exp(-r*r*5.0)*.65;float core=1.0-smoothstep(.18,.42,r);float a=max(halo,core)*uGlow;if(r>1.0)discard;gl_FragColor=vec4(mix(vC,vec3(1.0),core*.65),a);}");
  const pp=gl.createProgram();gl.attachShader(pp,pvs);gl.attachShader(pp,pfs);gl.linkProgram(pp);if(!gl.getProgramParameter(pp,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pp));gl.deleteShader(pvs);gl.deleteShader(pfs);
- const pa=gl.getAttribLocation(pp,"aP"),pc=gl.getAttribLocation(pp,"aC"),pvp=gl.getUniformLocation(pp,"uVP"),psz=gl.getUniformLocation(pp,"uSize"),pb=gl.createBuffer();
+ const pa=gl.getAttribLocation(pp,"aP"),pc=gl.getAttribLocation(pp,"aC"),pvp=gl.getUniformLocation(pp,"uVP"),psz=gl.getUniformLocation(pp,"uSize"),pglow=gl.getUniformLocation(pp,"uGlow"),pb=gl.createBuffer();
  let cache=new Map(),current=null;
  function reset(){for(let b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();current=null}
  function buffer(m){
@@ -249,13 +261,8 @@ function create(canvas){
   if(current!==d){reset();current=d}
   const fullW=canvas.width,fullH=canvas.height,fromPages=stage===1&&source?.length,hasTray=stage<4&&!fromPages,inventoryH=hasTray?Math.round(fullH*.29):0,mainH=fullH-inventoryH;
   const aspect=Math.max(.1,fullW/Math.max(1,mainH)),sc=fromPages?pageScene(d,source,p,aspect):scene(d,stage,p,{opaque,aspect}),angle=.76;
-  const galleryDistance=aspect<1.05?Math.max(10.5,6.6/aspect):Math.max(8.0,10.4/aspect),cubeDistance=Math.max(6.7,7.3/aspect),boardDistance=Math.max(4.6,4.6/aspect);
-  const dist=(sc.mode==="gallery"?galleryDistance:sc.mode==="board"?boardDistance:cubeDistance)/zoom;
-  const target=sc.mode==="cube"?[.45,.25,0]:[0,0,0];
-  // Orbit camera moves in 3D; the model matrices never depend on screen coordinates.
-  const a=sc.mode==="gallery"||sc.mode==="board"?yaw*.42:yaw,b=sc.mode==="gallery"||sc.mode==="board"?pitch*.58:pitch;
-  const eye=[target[0]+Math.sin(a)*Math.cos(b)*dist,target[1]+Math.sin(b)*dist,target[2]+Math.cos(a)*Math.cos(b)*dist];
-  const vp=fromPages?[1/aspect,0,0,0,0,1,0,0,0,0,-.1,0,0,0,0,1]:mul(projection(angle,aspect,.03,100),view(eye,target));
+  const cam=orbitCamera(sc.mode,aspect,yaw,pitch,zoom,stage<4),eye=cam.eye;
+  const vp=fromPages?[1/aspect,0,0,0,0,1,0,0,0,0,-.1,0,0,0,0,1]:cam.vp;
   gl.viewport(0,0,fullW,fullH);gl.clearColor(.035,.065,.088,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.viewport(0,inventoryH,fullW,mainH);
   gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.uniformMatrix4fv(uvp,false,new Float32Array(vp));
@@ -277,7 +284,7 @@ function create(canvas){
    gl.enableVertexAttribArray(pa);gl.enableVertexAttribArray(pc);gl.vertexAttribPointer(pa,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(pc,3,gl.FLOAT,false,24,12);
    gl.uniformMatrix4fv(pvp,false,new Float32Array(vp));
    const dpr=fullW/Math.max(1,canvas.getBoundingClientRect().width),size=Math.max(4.5,Math.min(11,120/Math.sqrt(lights.length)));
-   gl.uniform1f(psz,size*dpr);
+   gl.uniform1f(psz,size*dpr);gl.uniform1f(pglow,sc.glow??1);
    gl.depthMask(false);if(!opaque)gl.disable(gl.DEPTH_TEST);
    gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.drawArrays(gl.POINTS,0,lights.length);
    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.useProgram(prog);
@@ -321,5 +328,5 @@ function obj(d){
  }
  return lines.join("\n")+"\n"
 }
-return {create,meshData,scene,pageScene,obj,point}
+return {create,meshData,scene,pageScene,obj,point,orbitCamera}
 })();
