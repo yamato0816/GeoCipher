@@ -20,17 +20,13 @@ function stats(){
 }
 for(const id of ["payload","cover"])$(id).addEventListener("input",stats);
 for(const id of ["classic","repeatCover"])$(id).addEventListener("change",stats);
-$("coverLanguage").addEventListener("change",()=>{
- if($("coverLanguage").value==="ja"&&$("docTitle").value==="GEOMETRIC SYSTEMS / RESEARCH NOTES")$("docTitle").value="エネルギー輸送と複合系の研究報告書";
- else if($("coverLanguage").value==="en"&&$("docTitle").value==="エネルギー輸送と複合系の研究報告書")$("docTitle").value="GEOMETRIC SYSTEMS / RESEARCH NOTES";
- stats()
-});stats();
+$("coverLanguage").addEventListener("change",stats);stats();
 function save(bytes,name,type="application/pdf"){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
 function reset(){stop();progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
 function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);const groups=new Map();for(const m of pieces){let v=previews.get(m);if(!groups.has(v.page))groups.set(v.page,[]);groups.get(v.page).push(m)}pageGroups=[...groups.values()];decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;$("traceReplay").disabled=false;setStage(0);if(auto)play()}
-function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文書の全ページを順番に表示し、該当する本文の外周と穴をなぞって切り出します。見出しやその他の文章は元のページに残ります。","凹凸の一致するピースが回転・移動して6面を作ります。","6面が立体に移動します。上面は挿入口として開いたままです。","切り欠きの順序に従って内部ピースを上から差し込みます。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
+function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文書の全ページを順番に表示し、該当する本文の外周と穴をなぞって切り出します。符号化された本文だけを抽出し、元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。","6面が立体に移動します。上面は挿入口として開いたままです。","切り欠きの順序に従って内部ピースを上から差し込みます。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
 let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS","[ OK ] FRAME ORIENTATION RESOLVED","[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS","[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
 const batchSize=4,batchMs=1900,settleMs=850;
@@ -54,7 +50,7 @@ function replayTrace(){
 }
 $("traceReplay").addEventListener("click",replayTrace);
 $("play").addEventListener("click",play);document.querySelectorAll("[data-stage]").forEach(b=>b.addEventListener("click",()=>{stop();if(solution)setStage(+b.dataset.stage)}));
-$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked);let b=C.pdf(g.pieces,$("cover").value,$("docTitle").value,{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
+$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked);let b=C.pdf(g.pieces,$("cover").value,"",{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
 $("download").addEventListener("click",()=>generated&&save(generated,"geocipher-research.pdf"));
 async function selectFile(file){if(!file)return;try{if(file.size>15e6)throw Error("PDFは15 MB以下にしてください");selected=new Uint8Array(await file.arrayBuffer());$("filename").textContent=file.name+" / "+Math.ceil(file.size/1024)+" KB";$("decodeBtn").disabled=false;$("decodeError").textContent=""}catch(e){selected=null;$("decodeBtn").disabled=true;fail("decodeError",e)}}
 $("file").addEventListener("change",e=>selectFile(e.target.files[0]));for(const e of ["dragenter","dragover"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.add("drag")});for(const e of ["dragleave","drop"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.remove("drag")});$("drop").addEventListener("drop",e=>selectFile(e.dataTransfer.files[0]));
@@ -93,17 +89,17 @@ function outline(m,x,y,w,h,color,amount=1,weight=1.2,tip=false){strokeContours(m
 function documentText(preview,x,y,sx,sy,alpha=1,bodyOnly=false){
  if(!preview||alpha<=0)return;
  ctx.save();ctx.globalAlpha*=alpha;ctx.translate(x,y);ctx.scale(sx,sy);
- if(!bodyOnly){ctx.fillStyle="#f9f8f4";ctx.fillRect(0,0,595,842);ctx.strokeStyle="#8e9ca3";ctx.lineWidth=.8;ctx.strokeRect(0,0,595,842)}
+ if(!bodyOnly){ctx.fillStyle="#f9f8f4";ctx.fillRect(0,0,preview.pageWidth,preview.pageHeight);ctx.strokeStyle="#8e9ca3";ctx.lineWidth=.8;ctx.strokeRect(0,0,preview.pageWidth,preview.pageHeight)}
  if(!bodyOnly){ctx.strokeStyle="#b7bdc0";ctx.lineWidth=.5;for(const line of preview.rules||[]){ctx.beginPath();ctx.moveTo(line.x1,line.y1);ctx.lineTo(line.x2,line.y2);ctx.stroke()}}
  ctx.fillStyle=bodyOnly?"#a8bfc6":"#202b32";ctx.textAlign="left";ctx.textBaseline="alphabetic";
  for(const t of preview.runs){
-  if(bodyOnly&&(t.font!==preview.carrierFont||t.x<preview.box.x-.1||t.x>=preview.box.x+preview.box.w||842-t.y<preview.box.y||842-t.y>preview.box.y+preview.box.h))continue;
-  const face=t.font==="F1"?"'Courier New', monospace":t.font==="F3"?"Arial, sans-serif":"Georgia, serif";
+  if(bodyOnly&&(t.font!==preview.carrierFont||t.x<preview.box.x-.1||t.x>=preview.box.x+preview.box.w||preview.pageHeight-t.y<preview.box.y||preview.pageHeight-t.y>preview.box.y+preview.box.h))continue;
+  const face=t.font==="F1"?"'Courier New', monospace":t.font==="F3"?"Arial, sans-serif":t.font==="F5"?"'Yu Mincho', 'Hiragino Mincho ProN', serif":"Georgia, serif";
   ctx.font=(t.font==="F2"?"bold ":"")+t.size+"px "+face;
   if(t.font==="F1"){
    // Courier's PDF advance is exactly 0.6 em.
-   for(let i=0;i<t.text.length;i++)if(t.text[i]!==" ")ctx.fillText(t.text[i],t.x+i*t.size*.6,842-t.y)
-  }else ctx.fillText(t.text,t.x,842-t.y);
+   for(let i=0;i<t.text.length;i++)if(t.text[i]!==" ")ctx.fillText(t.text[i],t.x+i*t.size*.6,preview.pageHeight-t.y)
+  }else ctx.fillText(t.text,t.x,preview.pageHeight-t.y);
  }
  ctx.restore()
 }
@@ -131,10 +127,10 @@ if(stage===0){
  const groups=pageGroups.slice(batch*batchSize,(batch+1)*batchSize);
  const trayTop=height*.69,trayH=height-trayTop-22;
  const active=new Map(),done=new Set(pageGroups.slice(0,batch*batchSize).flat());
- const displayCount=groups.length;
- const pageScale=Math.max(.01,Math.min((width-20-(displayCount-1)*8)/(595*displayCount),(trayTop-58)/842));
- const pageW=595*pageScale,pageH=842*pageScale;
- const startX=(width-displayCount*pageW-(displayCount-1)*8)/2;
+ const displayCount=groups.length,sourcePages=groups.map(g=>previews.get(g[0]));
+ const totalWidth=sourcePages.reduce((n,p)=>n+p.pageWidth,0),maxHeight=Math.max(...sourcePages.map(p=>p.pageHeight));
+ const pageScale=Math.max(.01,Math.min((width-20-(displayCount-1)*8)/totalWidth,(trayTop-58)/maxHeight));
+ const startX=(width-totalWidth*pageScale-(displayCount-1)*8)/2;
  const pageY=37;
  function slot(m){const i=ordered.indexOf(m),a=gridPos(i,trayTop,trayH),b=scattered(i);return{x:mix(a.x,b.x,settle),y:mix(a.y,b.y,settle),s:mix(a.s,b.s,settle)}}
  function maskPath(m,x,y,w,h){
@@ -143,7 +139,7 @@ if(stage===0){
  // First draw all complete source pages in document order, including their
  // headers, footers, and non-carrier text.
  groups.forEach((group,j)=>{
-  let page=previews.get(group[0]),x=startX+j*(pageW+8),y=pageY;
+  let page=sourcePages[j],pageW=page.pageWidth*pageScale,pageH=page.pageHeight*pageScale,x=startX+sourcePages.slice(0,j).reduce((n,p)=>n+p.pageWidth*pageScale+8,0),y=pageY;
   ctx.save();ctx.globalAlpha=1-settle;
   documentText(page,x,y,pageScale,pageScale);
   for(const m of group){
