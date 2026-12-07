@@ -143,3 +143,22 @@ for(const classic of [true,false])for(const split of [true,false])for(const lang
  assert.throws(()=>C.solve(damaged));
 }
 console.log("v3: opposite wall sockets and asymmetric tab matching verified.");
+
+require("./model3d.js");
+const M=globalThis.GeoModel3D;
+for(const split of [true,false])for(const language of ["en","ja"])for(const payload of ["a","HELLO VIVANT","外枠にも情報を置く"]){
+ const classic=C.utf8(payload).length<=13;
+ const g=C.generate(payload,"text",classic,split,"direct"),q=C.requirements(g.bytes,classic,language,split,"direct");
+ assert.equal(q.cells,g.pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length,0));
+ const d=C.solve(C.parsePDF(C.pdf(g.pieces,"","",{language})));
+ assert.equal(d.text,payload);assert(d.direct);assert.equal(d.referenceCount,0);assert.equal(d.outerDataCount,12);
+ assert(d.readings.every(r=>r.value===r.position));
+ const completed=M.scene(d,4,1,{opaque:true});
+ assert.equal(completed.objects.length,24+g.layers);
+ assert(completed.objects.every(o=>o.model.every(Number.isFinite)));
+ if(payload==="HELLO VIVANT"){const obj=M.obj(d);assert.equal((obj.match(/^o /gm)||[]).length,35);assert(obj.includes("\nf "))}
+}
+const ringMesh=M.meshData([[1,1,1],[1,0,1],[1,1,1]]);
+assert.equal(ringMesh.length%18,0);
+assert.equal(ringMesh.length/18,32);
+console.log("v4: direct surface/interior payload, 3D mesh and OBJ export verified.");
