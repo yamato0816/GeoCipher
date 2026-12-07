@@ -29,12 +29,12 @@ function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null;paused=false;lastFrame=null;$("pausePlayback").disabled=true;$("pausePlayback").textContent="一時停止"}
 function reset(){stop();elapsedMs=0;if(renderer)renderer.reset();$("saveModel").disabled=true;progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
 function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);$("saveModel").disabled=false;const groups=new Map();for(const m of pieces){let v=previews.get(m);if(!groups.has(v.page))groups.set(v.page,[]);groups.get(v.page).push(m)}pageGroups=[...groups.values()];decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;$("traceReplay").disabled=false;setStage(0);if(auto)play()}
-function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["最初の1ページだけ外周と穴をなぞり、残りのページは一斉に輪郭を抽出して一覧表示します。元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。",solution.geometry?"6面の12辺を相補的な輪郭で照合し、立方体を構成します。蓋は開いたままです。":"6面が立体に移動します。上面は挿入口として開いたままです。",solution.socket?"板の左右の突起が前後の外壁の穴に一致する位置を探索し、板を挿入して外壁をはめ込みます。":solution.geometry?"内部ピースの接合境界を照合し、蓋から底へ連続する凹凸から順番を決めます。":"分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。",solution.direct?"外壁と内部板の穴の絶対位置を直接読み取ります。相対座標の計算は不要です。":solution.geometry?"旧形式の基準空洞と内部空洞の位置差を読み、データを復元します。":"空洞の座標からデータを復元。ドラッグで回転できます。"][n];
+function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["最初の1ページだけ外周と穴をなぞり、残りのページは一斉に輪郭を抽出して一覧表示します。元のPDFは変更しません。","テキストの輪郭と同じ位置で厚みを持たせ、実際の3Dパーツへ変換してから6面を組み立てます。",solution.geometry?"6面の12辺を相補的な輪郭で照合し、立方体を構成します。蓋は開いたままです。":"6面が立体に移動します。上面は挿入口として開いたままです。",solution.socket?"板の左右の突起が前後の外壁の穴に一致する位置を探索し、板を挿入して外壁をはめ込みます。":solution.geometry?"内部ピースの接合境界を照合し、蓋から底へ連続する凹凸から順番を決めます。":"分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。",solution.direct?"外壁と内部板の穴の絶対位置を直接読み取ります。相対座標の計算は不要です。":solution.geometry?"旧形式の基準空洞と内部空洞の位置差を読み、データを復元します。":"空洞の座標からデータを復元。ドラッグで回転できます。"][n];
 let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS",solution.geometry?"[ OK ] 12 CUBE EDGES MATCHED":"[ OK ] FRAME ORIENTATION RESOLVED",solution.socket?"[ OK ] "+solution.mounts.length+" UNIQUE WALL SLOTS / "+solution.sheets.length+" SHEETS / "+(solution.mounts.length*6)+" TAB CELLS":solution.geometry?"[ OK ] "+solution.chain.links+" PROFILE LINKS / "+solution.sheets.length+" SHEETS":"[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS",(solution.direct?"[ OK ] "+solution.outerDataCount+" OUTER DATA HOLES / "+solution.holes+" INTERIOR VOIDS / DIRECT READ\n":solution.geometry?"[ OK ] 96 SURFACE REFERENCES / "+solution.holes+" INTERIOR VOIDS\n":"")+"[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
 const traceMs=2500,overviewMs=1700;
 function traceDuration(){return traceMs+overviewMs}
-function durations(){const n=solution.sheets.length;return [traceDuration(),6500,6500,Math.min(98000,4200+n*(solution.sheets.some(s=>s.parts)?1500:850)),4700]}
+function durations(){const n=solution.sheets.length;return [traceDuration(),9500,6500,Math.min(98000,4200+n*(solution.sheets.some(s=>s.parts)?1500:850)),4700]}
 function playbackFrame(now){
  if(!solution||paused)return;
  const ds=durations(),total=ds.reduce((a,b)=>a+b,0);
@@ -131,6 +131,19 @@ function documentText(preview,x,y,sx,sy,alpha=1,bodyOnly=false){
  }
  ctx.restore()
 }
+// Shared document-space rectangles: both the 2D outline and the first
+// 3D frame use this exact layout, including legacy multi-piece pages.
+function pageLayout(){
+ if(!width||!height||!pageGroups.length)return [];
+ const n=pageGroups.length,areaW=width-24,areaH=height-80;
+ const cols=Math.max(1,Math.min(n,Math.ceil(Math.sqrt(n*areaW/Math.max(areaH,1))))),rows=Math.ceil(n/cols);
+ const cell=Math.max(.1,Math.min(areaW/cols,areaH/rows)),pad=Math.min(5,cell*.09),x0=(width-cols*cell)/2,y0=34+(areaH-rows*cell)/2;
+ return pageGroups.map((group,i)=>{
+  const page=previews.get(group[0]),px=x0+(i%cols)*cell+pad,py=y0+Math.floor(i/cols)*cell+pad;
+  const avail=cell-2*pad,sc=Math.min(avail/page.pageWidth,avail/page.pageHeight),pw=page.pageWidth*sc,ph=page.pageHeight*sc,x=px+(avail-pw)/2,y=py+(avail-ph)/2;
+  return {page,x,y,pw,ph,sc,cell,items:group.map(m=>{const b=previews.get(m).box;return {m,x:x+b.x*sc,y:y+b.y*sc,w:b.w*sc,h:b.h*sc}})}
+ })
+}
 function updateStatus(){
  const loaded=!!solution,complete=loaded&&stage===4&&progress>=1;
  const root=$("analysisPanel");
@@ -153,10 +166,10 @@ function draw(){
  for(const id of ["shellMode","zoomIn","zoomOut"])$(id).disabled=!inModel||!renderer;
  if(inModel){
   if(!renderer){$("modelStatus").textContent="3D描画を利用できません："+modelError+"。PDFの復号・OBJ保存は利用できます。";return}
-  try{let frame=renderer.render(solution,stage,progress,yaw,pitch,zoom,opaque);
+  try{let frame=renderer.render(solution,stage,progress,yaw,pitch,zoom,opaque,stage===1?pageLayout().flatMap(g=>g.items.map(o=>({m:o.m,x:o.x/width,y:o.y/height,w:o.w/width,h:o.h/height}))):null);
    $("canvasLabel").textContent=frame.label;
    $("modelStatus").textContent=frame.detail;
-   $("inventoryLabel").hidden=stage===4;
+   $("inventoryLabel").hidden=stage===4||frame.pageLayout;
    $("inventoryLabel").textContent="待機パーツ  "+frame.waiting+" / "+frame.total+" 板";
    $("placedCount").textContent=frame.placed+" / "+frame.total;
    $("waitingCount").textContent=String(frame.waiting);
@@ -207,26 +220,22 @@ if(stage===0){
  // remain on screen. Dense documents use geometric thumbnails, not a
  // succession of hundreds of animated pages.
  const p=ease((elapsed-traceMs)/460),n=pageGroups.length;
- const areaW=width-24,areaH=height-80;
- const cols=Math.max(1,Math.min(n,Math.ceil(Math.sqrt(n*areaW/Math.max(areaH,1))))),rows=Math.ceil(n/cols);
- const cell=Math.max(.1,Math.min(areaW/cols,areaH/rows)),pad=Math.min(5,cell*.09);
- const x0=(width-cols*cell)/2,y0=34+(areaH-rows*cell)/2;
+ const flatten=ease((elapsed-traceMs-850)/650);
  ctx.save();ctx.globalAlpha=.2+.8*p;
- for(let i=0;i<n;i++){
-  const group=pageGroups[i],page=previews.get(group[0]),px=x0+(i%cols)*cell+pad,py=y0+Math.floor(i/cols)*cell+pad;
-  const avail=cell-2*pad,sc=Math.min(avail/page.pageWidth,avail/page.pageHeight),pw=page.pageWidth*sc,ph=page.pageHeight*sc,x=px+(avail-pw)/2,y=py+(avail-ph)/2;
-  ctx.fillStyle="#eff0ea";ctx.fillRect(x,y,pw,ph);
-  if(cell>=76)documentText(page,x,y,sc,sc);
-  for(const m of group){
-   const v=previews.get(m),b=v.box,sx=x+b.x*sc,sy=y+b.y*sc,sw=b.w*sc,sh=b.h*sc;
-   ctx.save();maskPath(m,sx,sy,sw,sh);ctx.fillStyle=C.isOuter(m)?"#5d899e":"#58a895";ctx.globalAlpha*=cell>=76?.20:.78;ctx.fill("evenodd");ctx.restore();
+ for(const g of pageLayout()){
+  const {page,x,y,pw,ph,sc,cell}=g;
+  ctx.save();ctx.globalAlpha*=1-flatten;ctx.fillStyle="#eff0ea";ctx.fillRect(x,y,pw,ph);
+  if(cell>=76)documentText(page,x,y,sc,sc);ctx.restore();
+  for(const o of g.items){
+   const {m,x:sx,y:sy,w:sw,h:sh}=o;
+   ctx.save();maskPath(m,sx,sy,sw,sh);ctx.fillStyle=C.isOuter(m)?"#5d899e":"#58a895";ctx.globalAlpha*=mix(cell>=76?.20:.78,1,flatten);ctx.fill("evenodd");ctx.restore();
    if(cell>=22)outline(m,sx,sy,sw,sh,C.isOuter(m)?"#436b80":"#287e6e",1,Math.max(.35,Math.min(.8,cell/55)));
   }
  }
  ctx.restore();
  $("canvasLabel").textContent="DOCUMENT / ALL PAGES";
  label(pageGroups.length+" / "+pageGroups.length+" PAGES · "+pieces.length+" PIECES",width/2,height-27);
- label("ALL CONTOURS EXTRACTED TOGETHER",width/2,height-12);
+ label(flatten>.6?"SAME POSITIONS → 3D MESHES":"ALL CONTOURS EXTRACTED TOGETHER",width/2,height-12);
  return
 }
 }
