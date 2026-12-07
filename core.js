@@ -110,6 +110,63 @@ function parsePageV11(s){
  if(candidates.length>1)fail("1ページに複数のピースがあります");
  return candidates[0]||null;
 }
-function parsePDF(bytes){if(bytes.byteLength>15e6)fail("PDFが大きすぎます");let s=ascii(bytes),pieces=[];if(!s.startsWith("%PDF-"))fail("PDFではありません");for(let p of s.matchAll(/(?:^|\n)stream\r?\n([\s\S]*?)\r?\nendstream/g)){let single=parsePageV11(p[1]);if(single){pieces.push(single);continue}let grids=Array.from({length:4},()=>mat(30));for(let m of p[1].matchAll(/BT \/F1 7 Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g)){let x=+m[1],y=+m[2],t=m[3].replace(/\\([\\()])/g,"$1");for(let c=0;c<2;c++)for(let r=0;r<2;r++){let yy=(ys[r]-y)/dy;if(Math.abs(x-xs[c])>.01||!Number.isInteger(yy)||yy<0||yy>=30)continue;if(t.length>60)fail("格子外の文字があります");for(let i=0;i<t.length;i++)if(t[i]!==" ")grids[r*2+c][yy][i>>1]=1}}for(let m of grids){if(!m.some(r=>r.some(Boolean)))continue;let big=m.some((r,y)=>r.some((v,x)=>v&&(x>=18||y>=18)));pieces.push(big?m:m.slice(0,18).map(r=>r.slice(0,18)))}}if(pieces.length<25||pieces.length>152)fail("GeoCipher v1の文字配置が見つかりません");return pieces}
-return{generate,solve,pdf,parsePDF,rot,rots,crc,utf8,CORPUS}
+// The same text operators used for decoding also supply the document preview.
+function textRuns(stream){
+ return Array.from(stream.matchAll(/BT \/(F[1-4]) ([\d.]+) Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g),m=>({font:m[1],size:+m[2],x:+m[3],y:+m[4],text:m[5].replace(/\\([\\()])/g,"$1")}));
+}
+function parseDocument(bytes){
+ if(bytes.byteLength>15e6)fail("PDFが大きすぎます");
+ let s=ascii(bytes),pieces=[],previews=[],page=0;
+ if(!s.startsWith("%PDF-"))fail("PDFではありません");
+ function add(m,runs,l){
+  pieces.push(m);
+  previews.push({page,runs,box:{x:l.x,y:842-l.y-l.dy*.68,w:m.length*l.chars*l.size*.6,h:m.length*l.dy}});
+ }
+ for(let p of s.matchAll(/(?:^|\n)stream\r?\n([\s\S]*?)\r?\nendstream/g)){
+  page++;let runs=textRuns(p[1]),single=parsePageV11(p[1]);
+  if(single){add(single,runs,layout(single.length));continue}
+  let grids=Array.from({length:4},()=>mat(30));
+  for(let t of runs){
+   if(t.font!=="F1"||t.size!==7)continue;
+   for(let c=0;c<2;c++)for(let r=0;r<2;r++){
+    let yy=(ys[r]-t.y)/dy;if(Math.abs(t.x-xs[c])>.01||!Number.isInteger(yy)||yy<0||yy>=30)continue;
+    if(t.text.length>60)fail("格子外の文字があります");
+    for(let i=0;i<t.text.length;i++)if(t.text[i]!==" ")grids[r*2+c][yy][i>>1]=1;
+   }
+  }
+  for(let j=0;j<grids.length;j++){
+   let m=grids[j];if(!m.some(r=>r.some(Boolean)))continue;
+   let big=m.some((r,y)=>r.some((v,x)=>v&&(x>=18||y>=18)));
+   add(big?m:m.slice(0,18).map(r=>r.slice(0,18)),runs,{x:xs[j%2],y:ys[j>>1],dy,size:7,chars:2});
+  }
+ }
+ if(pieces.length<25||pieces.length>152)fail("GeoCipher v1の文字配置が見つかりません");
+ return {pieces,previews};
+}
+function parsePDF(bytes){return parseDocument(bytes).pieces}
+// Directed boundary edges: solid cells remain on the right. Follow connected
+// loops, including the boundaries of internal voids, without grid lines.
+function contours(m){
+ const edges=[],out=new Map(),key=(x,y)=>x+","+y;
+ function add(x,y,u,v,d){let e={x,y,u,v,d,used:false};edges.push(e);let k=key(x,y);if(!out.has(k))out.set(k,[]);out.get(k).push(e)}
+ for(let y=0;y<m.length;y++)for(let x=0;x<m[y].length;x++)if(m[y][x]){
+  if(!m[y-1]?.[x])add(x,y,x+1,y,0);
+  if(!m[y]?.[x+1])add(x+1,y,x+1,y+1,1);
+  if(!m[y+1]?.[x])add(x+1,y+1,x,y+1,2);
+  if(!m[y]?.[x-1])add(x,y+1,x,y,3);
+ }
+ const loops=[];
+ for(let first of edges)if(!first.used){
+  let loop=[[first.x,first.y]],e=first;
+  for(;;){e.used=true;loop.push([e.u,e.v]);if(e.u===first.x&&e.v===first.y)break;
+   let options=(out.get(key(e.u,e.v))||[]).filter(a=>!a.used);
+   let preference=[1,0,3,2];options.sort((a,b)=>preference.indexOf((a.d-e.d+4)%4)-preference.indexOf((b.d-e.d+4)%4));
+   if(!options.length)fail("輪郭が閉じていません");e=options[0];
+  }
+  loops.push(loop);
+ }
+ // Outer contour first; then inner holes in reading order.
+ return loops.sort((a,b)=>b.length-a.length||a[0][1]-b[0][1]||a[0][0]-b[0][0]);
+}
+return{generate,solve,pdf,parsePDF,parseDocument,contours,rot,rots,crc,utf8,CORPUS}
 })();
