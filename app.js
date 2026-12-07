@@ -13,7 +13,7 @@ function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
 function reset(){stop();progress=1;solution=null;pieces=null;decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;draw()}
 function load(bytes,auto=true){reset();pieces=C.parsePDF(bytes);solution=C.solve(pieces);decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;setStage(0);if(auto)play()}
-function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文字位置から抽出した平面ピース（最大40枚を表示）。","実際の凹凸照合により4枚ずつ6面を組み立てました。","面の幾何学マーカーで外枠を配置。挿入口を開いた状態です。","切り欠きの形状から内部ピースの向きと順序を確定。ドラッグで視点を回転。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
+function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文字位置から抽出した平面ピース（外枠24枚と内部の一部を表示）。","凹凸の一致するピースが回転・移動して6面を作ります。","6面が立体に移動します。上面は挿入口として開いたままです。","切り欠きの順序に従って内部ピースを上から差し込みます。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
 let logs=["[ OK ] "+pieces.length+" PLANAR PIECES EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS","[ OK ] FRAME ORIENTATION RESOLVED","[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS","[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
 function play(){
@@ -72,11 +72,12 @@ function path2(poly){ctx.beginPath();poly.forEach((v,i)=>{if(i)ctx.lineTo(v[0],v
 const maps=[(u,v)=>[u,v,1],(u,v)=>[-u,v,-1],(u,v)=>[-1,v,u],(u,v)=>[1,v,-u],(u,v)=>[u,-1,v],(u,v)=>[u,1,-v]];
 let items=[];
 for(let i=0;i<6;i++){
- if(i===4&&stage===3)continue;
+ 
  let map=maps[i],pos=facePos(i),p=stage===2?ease(progress*1.5-i*.08):1;
- if(i===4&&stage===2&&p>.7)p=.7;
+ 
  const xy=(u,v)=>{let end=project(map(u,v));if(stage===2&&i===4){let a=project([u,-1.9,v]);return [mix(pos.x+(u+1)*pos.s/2,a[0],p),mix(pos.y+(v+1)*pos.s/2,a[1],p),a[2]]}
- if(stage===4&&i===4){end=project([u,mix(-2,-1,ease(progress*1.8)),v]);return end}
+ if(stage===3&&i===4)return project([u,-1.9,v]);
+ if(stage===4&&i===4){end=project([u,mix(-1.9,-1,ease(progress*1.8)),v]);return end}
  return [mix(pos.x+(u+1)*pos.s/2,end[0],p),mix(pos.y+(v+1)*pos.s/2,end[1],p),end[2]]};
  items.push({kind:"face",xy,d:project(map(0,0))[2],color:colors[i],i,mat:solution.faces[i].mat});
 }
