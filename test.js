@@ -47,3 +47,13 @@ console.log(passed+" roundtrip tests passed; invalid inputs rejected.");
  }
  for(let i=0;i<100;i++)checkContour(Array.from({length:8},()=>Array.from({length:8},()=>Math.random()>.5?1:0)));
  console.log(outlineCount+" generated contours and 100 random masks verified.");
+
+for(let i=0;i<12;i++){
+ const classic=i%3===0, g=C.generate(classic?"HELLO VIVANT":"日本語の復元テスト"+i,"text",classic),q=C.requirements(g.bytes,classic,"ja");
+ assert.equal(q.slots,g.pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length,0));
+ const pdf=C.pdf(g.pieces,"観測と理論の比較を行う。".repeat(Math.ceil(q.slots/11)+10),"研究資料",{language:"ja"});
+ const doc=C.parseDocument(pdf);
+ assert.equal(doc.pieces.length,q.pages);assert.equal(doc.previews[0].carrierFont,"F5");assert.equal(C.solve(doc.pieces).text,classic?"HELLO VIVANT":"日本語の復元テスト"+i);
+}
+assert.throws(()=>C.pdf(C.generate("a").pieces,"短文","研究資料",{language:"ja",strict:true}));
+console.log("Japanese source documents and exact character requirements verified.");
