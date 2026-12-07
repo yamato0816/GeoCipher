@@ -1,8 +1,8 @@
 (() => {
 "use strict";
 const C=globalThis.GeoCipher,$=id=>document.getElementById(id);
-let generated=null,selected=null,demo=null,pieces=null,solution=null,stage=0,yaw=-.65,pitch=.45,timer=null,decoded=false,progress=1;
-const canvas=$("canvas"),ctx=canvas.getContext("2d"),stageNames=["PIECES EXTRACTED","SIX PLANAR FACES","CUBE FRAME","INTERNAL SHEETS","GEOMETRY DECODED"];
+let generated=null,selected=null,demo=null,pieces=null,solution=null,stage=0,yaw=-.65,pitch=.45,timer=null,decoded=false,progress=1,previews=new Map(),contourCache=new WeakMap();
+const canvas=$("canvas"),ctx=canvas.getContext("2d"),stageNames=["DOCUMENT / CONTOUR TRACE","SIX PLANAR FACES","CUBE FRAME","INTERNAL SHEETS","GEOMETRY DECODED"];
 const colors=["#507b9d","#679a87","#b99b68","#9480ac","#6b99a0","#a77979"];
 function showTab(name){for(const b of document.querySelectorAll("[data-tab]"))b.setAttribute("aria-selected",String(b.dataset.tab===name));for(const n of ["encode","decode","challenge"])$(n).hidden=n!==name}
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
@@ -11,15 +11,15 @@ $("payload").addEventListener("input",stats);$("classic").addEventListener("chan
 function save(bytes,name,type="application/pdf"){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
-function reset(){stop();progress=1;solution=null;pieces=null;decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;draw()}
-function load(bytes,auto=true){reset();pieces=C.parsePDF(bytes);solution=C.solve(pieces);decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;setStage(0);if(auto)play()}
-function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文字位置から抽出した平面ピース（外枠24枚と内部の一部を表示）。","凹凸の一致するピースが回転・移動して6面を作ります。","6面が立体に移動します。上面は挿入口として開いたままです。","切り欠きの順序に従って内部ピースを上から差し込みます。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
-let logs=["[ OK ] "+pieces.length+" PLANAR PIECES EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS","[ OK ] FRAME ORIENTATION RESOLVED","[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS","[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
+function reset(){stop();progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;draw()}
+function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;setStage(0);if(auto)play()}
+function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["PDF本文の外周と空白の輪郭を光る線でなぞり、塗りつぶさずに抽出します。外枠24枚と内部の一部を表示。","凹凸の一致するピースが回転・移動して6面を作ります。","6面が立体に移動します。上面は挿入口として開いたままです。","切り欠きの順序に従って内部ピースを上から差し込みます。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
+let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS","[ OK ] FRAME ORIENTATION RESOLVED","[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS","[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
 function play(){
  if(!solution)return;stop();
  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(4);return}
- const durations=[650,1850,1550,2250,1100],total=durations.reduce((a,b)=>a+b,0);
+ const durations=[4400,1850,1550,2250,1100],total=durations.reduce((a,b)=>a+b,0);
  let start=null,last=-1;
  function frame(now){if(start===null)start=now;let elapsed=Math.min(now-start,total),n=0;while(n<4&&elapsed>=durations[n])elapsed-=durations[n++];
  let p=Math.min(1,elapsed/durations[n]);if(n!==last){setStage(n,p);last=n}else{progress=p;draw()}
@@ -42,7 +42,43 @@ $("runCode").addEventListener("click",()=>{let output=[];try{for(let line of sol
 let width=0,height=0;
 function resize(){let r=canvas.getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);width=r.width;height=r.height;canvas.width=Math.round(width*d);canvas.height=Math.round(height*d);ctx.setTransform(d,0,0,d,0,0);draw()}
 new ResizeObserver(resize).observe(canvas);
-function grid(m,x,y,size,fill){let cell=size/m.length;ctx.fillStyle=fill;for(let j=0;j<m.length;j++)for(let i=0;i<m.length;i++)if(m[j][i])ctx.fillRect(x+i*cell,y+j*cell,Math.max(.6,cell-.25),Math.max(.6,cell-.25))}
+function getContours(m){if(!contourCache.has(m))contourCache.set(m,C.contours(m));return contourCache.get(m)}
+// Trace the actual union boundary, not individual character/cell rectangles.
+function strokeContours(m,project,color,amount=1,weight=1.2,tip=false){
+ const loops=getContours(m),total=loops.reduce((n,l)=>n+l.length-1,0);
+ let remaining=total*Math.max(0,Math.min(1,amount)),head=null;
+ if(!remaining)return;
+ ctx.save();ctx.strokeStyle=color;ctx.lineWidth=weight;ctx.lineJoin="round";ctx.lineCap="round";ctx.beginPath();
+ for(const loop of loops){
+  if(remaining<=0)break;
+  let a=project(...loop[0]);ctx.moveTo(a[0],a[1]);
+  for(let i=1;i<loop.length&&remaining>0;i++){
+   let b=project(...loop[i]),t=Math.min(1,remaining);
+   head=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];ctx.lineTo(head[0],head[1]);remaining-=t;a=b;
+  }
+ }
+ ctx.stroke();
+ if(tip&&head&&amount<1){ctx.shadowColor="#52f7d0";ctx.shadowBlur=10;ctx.fillStyle="#c8fff0";ctx.beginPath();ctx.arc(head[0],head[1],2.3,0,Math.PI*2);ctx.fill()}
+ ctx.restore();
+}
+function outline(m,x,y,w,h,color,amount=1,weight=1.2,tip=false){strokeContours(m,(u,v)=>[x+u*w/m.length,y+v*h/m.length],color,amount,weight,tip)}
+// Render text read from the actual PDF stream, using its original coordinates.
+function documentText(preview,x,y,sx,sy,alpha=1,bodyOnly=false){
+ if(!preview||alpha<=0)return;
+ ctx.save();ctx.globalAlpha*=alpha;ctx.translate(x,y);ctx.scale(sx,sy);
+ if(!bodyOnly){ctx.fillStyle="#f9f8f4";ctx.fillRect(0,0,595,842);ctx.strokeStyle="#8e9ca3";ctx.lineWidth=.8;ctx.strokeRect(0,0,595,842)}
+ ctx.fillStyle=bodyOnly?"#a8bfc6":"#202b32";ctx.textAlign="left";ctx.textBaseline="alphabetic";
+ for(const t of preview.runs){
+  if(bodyOnly&&(t.font!=="F1"||t.x<preview.box.x-.1||t.x>preview.box.x+preview.box.w||842-t.y<preview.box.y||842-t.y>preview.box.y+preview.box.h))continue;
+  const face=t.font==="F1"?"'Courier New', monospace":t.font==="F3"?"Arial, sans-serif":"Georgia, serif";
+  ctx.font=(t.font==="F2"?"bold ":"")+t.size+"px "+face;
+  if(t.font==="F1"){
+   // Courier's PDF advance is exactly 0.6 em.
+   for(let i=0;i<t.text.length;i++)if(t.text[i]!==" ")ctx.fillText(t.text[i],t.x+i*t.size*.6,842-t.y)
+  }else ctx.fillText(t.text,t.x,842-t.y);
+ }
+ ctx.restore()
+}
 function draw(){if(!width||!height)return;ctx.clearRect(0,0,width,height);ctx.strokeStyle="#1b3039";ctx.lineWidth=.6;for(let x=0;x<width;x+=25){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke()}for(let y=0;y<height;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke()}
 if(!solution){ctx.fillStyle="#6f929d";ctx.font="13px monospace";ctx.textAlign="center";ctx.fillText("NO GEOMETRY LOADED",width/2,height/2);return}
 const mix=(a,b,t)=>a+(b-a)*t,clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>{t=clamp(t);return t*t*(3-2*t)};
@@ -52,8 +88,52 @@ function scattered(i){let n=Math.min(ordered.length,36),cols=width<450?6:8,rows=
 function facePos(i){let cols=width<450?2:3,rows=Math.ceil(6/cols),s=Math.min((width-30)/cols,(height-48)/rows)-20;return{x:(width-cols*(s+20))/2+i%cols*(s+20),y:32+Math.floor(i/cols)*(s+20),s}}
 function label(t,x,y){ctx.font="10px monospace";ctx.fillStyle="#91aeb8";ctx.textAlign="center";ctx.fillText(t,x,y)}
 function rotationOf(original,target){let variants=C.rots(original);return variants.findIndex(m=>m.every((r,y)=>r.every((v,x)=>v===target[y][x])))}
-function rotateGrid(m,x,y,s,angle,color){ctx.save();ctx.translate(x,y);ctx.rotate(angle);grid(m,-s/2,-s/2,s,color);ctx.restore()}
-if(stage===0){let n=Math.min(ordered.length,36),p=ease(progress);for(let i=0;i<n;i++){let a=scattered(i),t=ease(progress*1.8-i/n*.8);ctx.globalAlpha=t;grid(ordered[i],a.x-a.s/2,a.y-a.s/2,a.s,ordered[i].length===18?"#7096b4":"#72c0ab")}ctx.globalAlpha=1;label(ordered.length+" PIECES  /  "+Math.min(n,ordered.length)+" SHOWN",width/2,height-12);return}
+function rotateGrid(m,x,y,s,angle,color){ctx.save();ctx.translate(x,y);ctx.rotate(angle);outline(m,-s/2,-s/2,s,s,color,1,1.3);ctx.restore()}
+if(stage===0){
+ const n=Math.min(ordered.length,36),p=progress;
+ // Start with a magnified real PDF text region. Its outline is drawn in
+ // contour order (including holes), with no solid shape fill.
+ const focus=ordered[0],preview=previews.get(focus);
+ let focusAlpha=1-ease((p-.58)/.18);
+ if(focusAlpha>0&&preview){
+  const box=preview.box,scale=Math.min((width-78)/box.w,(height-112)/box.h),w=box.w*scale,h=box.h*scale,x=(width-w)/2,y=48+(height-100-h)/2;
+  ctx.save();ctx.globalAlpha=focusAlpha;
+  ctx.fillStyle="#f9f8f4";ctx.fillRect(x-12,y-20,w+24,h+36);
+  ctx.strokeStyle="#899ba0";ctx.lineWidth=.8;ctx.strokeRect(x-12,y-20,w+24,h+36);
+  // Crop to the carrier rectangle; headers and other pages are not traced.
+  ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+  // Actual text on a white page, fading after tracing is finished.
+  let textAlpha=1-.75*ease((p-.51)/.14);
+  ctx.save();ctx.globalAlpha*=textAlpha;ctx.translate(x-box.x*scale,y-box.y*scale);ctx.scale(scale,scale);
+  ctx.fillStyle="#23303a";ctx.font="10px monospace";ctx.textBaseline="alphabetic";ctx.textAlign="left";
+  for(const t of preview.runs)if(t.font==="F1"&&Math.abs(t.x-box.x)<.1&&842-t.y>=box.y&&842-t.y<=box.y+box.h){
+    ctx.font=t.size+"px 'Courier New', monospace";
+    for(let j=0;j<t.text.length;j++)if(t.text[j]!==" ")ctx.fillText(t.text[j],t.x+j*t.size*.6,842-t.y)
+  }ctx.restore();ctx.restore();
+  ctx.fillStyle="#465962";ctx.font="10px monospace";ctx.textAlign="left";ctx.fillText("PAGE "+String(preview.page).padStart(3,"0")+" / TEXT REGION",x,y-6);
+  let trace=ease((p-.08)/.43);
+  outline(focus,x,y,w,h,"#087d72",trace,1.8,true);
+  if(trace>0){ctx.save();ctx.shadowColor="#22e9c3";ctx.shadowBlur=5;outline(focus,x,y,w,h,"#4fffd6",trace,.85,true);ctx.restore()}
+  ctx.restore();
+ }
+ const mosaicAlpha=ease((p-.54)/.19),separate=ease((p-.81)/.19);
+ if(mosaicAlpha>0){
+  for(let i=0;i<n;i++){
+   let m=ordered[i],a=scattered(i),v=previews.get(m),box=v?.box;
+   let trace=ease((p-.60)*4.4-(i/Math.max(1,n-1))*.48);
+   let lift=4*(1-separate),x=a.x-a.s/2,y=a.y-a.s/2+lift;
+   ctx.save();ctx.globalAlpha=mosaicAlpha;
+   if(box&&separate<1){
+    let sx=a.s/box.w,sy=a.s/box.h;
+    documentText(v,x-box.x*sx,y-box.y*sy,sx,sy,(1-separate)*.8,true);
+   }
+   outline(m,x,y,a.s,a.s,m.length===18?"#a5c8dc":"#8ce9d4",trace,1.05,trace>0&&trace<1);
+   ctx.restore()
+  }
+ }
+ let status=p<.08?"PDF TEXT REGION":p<.55?"TRACING OUTER AND INNER CONTOURS":p<.81?"EXTRACTING ALL VISIBLE PIECES":"OUTLINE ONLY / "+ordered.length+" PIECES ("+n+" SHOWN)";
+ label(status,width/2,height-12);return
+}
 if(stage===1){
  for(let i=0;i<6;i++){let f=facePos(i),face=solution.faces[i];
   ctx.strokeStyle="#38515d";ctx.setLineDash([3,4]);ctx.strokeRect(f.x,f.y,f.s,f.s);ctx.setLineDash([]);
@@ -68,7 +148,6 @@ if(stage===1){
 }
 const scale=Math.min(width,height)*.245;
 function project(v){let[x,y,z]=v,ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(pitch),sb=Math.sin(pitch),X=x*ca+z*sa,Z=-x*sa+z*ca,Y=y*cb-Z*sb,D=y*sb+Z*cb;return[width/2+X*scale,height/2+Y*scale,D]}
-function path2(poly){ctx.beginPath();poly.forEach((v,i)=>{if(i)ctx.lineTo(v[0],v[1]);else ctx.moveTo(v[0],v[1])});ctx.closePath()}
 const maps=[(u,v)=>[u,v,1],(u,v)=>[-u,v,-1],(u,v)=>[-1,v,u],(u,v)=>[1,v,-u],(u,v)=>[u,-1,v],(u,v)=>[u,1,-v]];
 let items=[];
 for(let i=0;i<6;i++){
@@ -93,29 +172,19 @@ if(stage>=3){
 }
 items.sort((a,b)=>a.d-b.d);
 for(const it of items){
- const q=[it.xy(-1,-1),it.xy(1,-1),it.xy(1,1),it.xy(-1,1)];
- path2(q);ctx.fillStyle=it.kind==="face"?it.color+(stage===2?"35":"13"):"#3e96870b";ctx.fill();
- ctx.strokeStyle=it.kind==="face"?it.color+"cc":"#4da99b55";ctx.lineWidth=it.kind==="face"?1.5:.6;ctx.stroke();
+ 
  if(it.kind==="face"){
-  // Show the actual seam geometry, not just a straight decorative cross.
   const f=solution.faces[it.i],step=2/32;
   for(let j=0;j<4;j++){
    const t=f.tiles[j],ox=(j%2)*16-1,oy=Math.floor(j/2)*16-1;
-   ctx.strokeStyle=it.color+"bb";ctx.lineWidth=.65;ctx.beginPath();
-   for(let y=0;y<18;y++)for(let x=0;x<18;x++)if(t.mat[y][x]){
-    const a=(ox+x)*step-1,b=(oy+y)*step-1;
-    for(const [dx,dy,x1,y1,x2,y2] of [[0,-1,0,0,1,0],[1,0,1,0,1,1],[0,1,1,1,0,1],[-1,0,0,1,0,0]]){
-     if(t.mat[y+dy]?.[x+dx])continue;
-     let u=it.xy(a+x1*step,b+y1*step),v=it.xy(a+x2*step,b+y2*step);
-     ctx.moveTo(u[0],u[1]);ctx.lineTo(v[0],v[1])
-    }
-   }ctx.stroke()
+   strokeContours(t.mat,(x,y)=>it.xy((ox+x)*step-1,(oy+y)*step-1),it.color+"d9",1,.9)
   }
  }else{
+  strokeContours(it.s.mat,(x,y)=>it.xy(x/15-1,y/15-1),"#68bcae99",1,.6);
   let glow=stage===4?ease((progress-.24)*1.5):0;
   for(const [x,y] of it.s.holes){
    let p=it.xy((x+.5)/15-1,(y+.5)/15-1);
-   ctx.beginPath();ctx.fillStyle=glow>0?"rgba(116,255,216,"+(.15+glow*.7)+")":"#4d8b82";ctx.arc(p[0],p[1],1.25+glow*.65,0,Math.PI*2);ctx.fill();
+   if(glow<=0)continue;ctx.beginPath();ctx.fillStyle="rgba(116,255,216,"+(.15+glow*.7)+")";ctx.arc(p[0],p[1],1.25+glow*.65,0,Math.PI*2);ctx.fill();
    if(glow>.15){ctx.beginPath();ctx.fillStyle="rgba(90,247,205,"+(glow*.14)+")";ctx.arc(p[0],p[1],5,0,Math.PI*2);ctx.fill()}
   }
  }
