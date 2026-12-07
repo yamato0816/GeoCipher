@@ -11,8 +11,8 @@ $("payload").addEventListener("input",stats);$("classic").addEventListener("chan
 function save(bytes,name,type="application/pdf"){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
-function reset(){stop();progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;draw()}
-function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;setStage(0);if(auto)play()}
+function reset(){stop();progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
+function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;$("traceReplay").disabled=false;setStage(0);if(auto)play()}
 function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["PDF本文の外周と空白の輪郭を光る線でなぞり、塗りつぶさずに抽出します。外枠24枚と内部の一部を表示。","凹凸の一致するピースが回転・移動して6面を作ります。","6面が立体に移動します。上面は挿入口として開いたままです。","切り欠きの順序に従って内部ピースを上から差し込みます。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
 let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS","[ OK ] FRAME ORIENTATION RESOLVED","[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS","[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
@@ -26,6 +26,14 @@ function play(){
  if(now-start>=total){timer=null;setStage(4);return}timer=requestAnimationFrame(frame)}
  timer=requestAnimationFrame(frame)
 }
+function replayTrace(){
+ if(!solution)return;stop();
+ if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(0);return}
+ let start=null;setStage(0,0);
+ function frame(now){if(start===null)start=now;progress=Math.min(1,(now-start)/4400);draw();if(progress<1)timer=requestAnimationFrame(frame);else{timer=null;setStage(0)}}
+ timer=requestAnimationFrame(frame)
+}
+$("traceReplay").addEventListener("click",replayTrace);
 $("play").addEventListener("click",play);document.querySelectorAll("[data-stage]").forEach(b=>b.addEventListener("click",()=>{stop();if(solution)setStage(+b.dataset.stage)}));
 $("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked);let b=C.pdf(g.pieces,$("cover").value,$("docTitle").value);load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
 $("download").addEventListener("click",()=>generated&&save(generated,"geocipher-research.pdf"));
@@ -74,7 +82,7 @@ function documentText(preview,x,y,sx,sy,alpha=1,bodyOnly=false){
   ctx.font=(t.font==="F2"?"bold ":"")+t.size+"px "+face;
   if(t.font==="F1"){
    // Courier's PDF advance is exactly 0.6 em.
-   for(let i=0;i<t.text.length;i++)if(t.text[i]!==" ")ctx.fillText(t.text[i],t.x+i*t.size*.6,842-t.y)
+   ctx.fillText(t.text,t.x,842-t.y,t.text.length*t.size*.6)
   }else ctx.fillText(t.text,t.x,842-t.y);
  }
  ctx.restore()
