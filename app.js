@@ -11,7 +11,7 @@ function showTab(name){for(const b of document.querySelectorAll("[data-tab]"))b.
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
 const fmt=n=>n.toLocaleString("ja-JP");
 function stats(){
- let n=C.utf8($("payload").value).length,c=$("classic").checked,language=$("coverLanguage").value||"en",q=C.requirements(n,c,language,$("splitSheets").checked,"direct"),max=c?13:1591,cover=$("cover").value,count=C.coverCount(cover,language);
+ let n=C.utf8($("payload").value).length,c=$("classic").checked,language=$("coverLanguage").value||"en",q=C.requirements(n,c,language,true,"direct"),max=c?13:1591,cover=$("cover").value,count=C.coverCount(cover,language);
  $("bytes").textContent=n+" B";$("layers").textContent=q?q.layers:"—";$("pages").textContent=q?q.pages:"—";$("count").textContent=n+" / "+max+" UTF-8バイト";
  $("requiredChars").textContent=q?fmt(q.slots)+" 文字":"—";$("actualChars").textContent=fmt(count)+" 文字";
  $("requiredLabel").textContent=language==="ja"?"必要本文文字数（空白除く）":"推奨本文文字数（空白除く）";
@@ -22,7 +22,7 @@ function stats(){
  $("generate").disabled=!q||Boolean(custom&&short&&!repeat)||cover.length>1000000;
 }
 for(const id of ["payload","cover"])$(id).addEventListener("input",stats);
-for(const id of ["classic","repeatCover","splitSheets"])$(id).addEventListener("change",stats);
+for(const id of ["classic","repeatCover"])$(id).addEventListener("change",stats);
 $("coverLanguage").addEventListener("change",stats);stats();
 function save(bytes,name,type="application/pdf"){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
@@ -73,7 +73,7 @@ function replayTrace(){
 }
 $("traceReplay").addEventListener("click",replayTrace);
 $("play").addEventListener("click",play);document.querySelectorAll("[data-stage]").forEach(b=>b.addEventListener("click",()=>{stop();if(solution){setStage(+b.dataset.stage);if(+b.dataset.stage===4)setFocus(true)}}));
-$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked,$("splitSheets").checked,"direct");let b=C.pdf(g.pieces,$("cover").value,"",{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
+$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked,true,"direct");let b=C.pdf(g.pieces,$("cover").value,"",{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
 $("download").addEventListener("click",()=>generated&&save(generated,"geocipher-research.pdf"));
 async function selectFile(file){if(!file)return;try{if(file.size>60e6)throw Error("PDFは60 MB以下にしてください");selected=new Uint8Array(await file.arrayBuffer());$("filename").textContent=file.name+" / "+Math.ceil(file.size/1024)+" KB";$("decodeBtn").disabled=false;$("decodeError").textContent=""}catch(e){selected=null;$("decodeBtn").disabled=true;fail("decodeError",e)}}
 $("file").addEventListener("change",e=>selectFile(e.target.files[0]));for(const e of ["dragenter","dragover"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.add("drag")});for(const e of ["dragleave","drop"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.remove("drag")});$("drop").addEventListener("drop",e=>selectFile(e.dataTransfer.files[0]));
@@ -254,7 +254,7 @@ modelCanvas.addEventListener("pointerdown",e=>{pointers.set(e.pointerId,[e.clien
 modelCanvas.addEventListener("pointermove",e=>{
  const old=pointers.get(e.pointerId);if(!old)return;pointers.set(e.pointerId,[e.clientX,e.clientY]);
  if(pointers.size===2){const [a,b]=[...pointers.values()],dist=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch>0&&dist>0)setZoom(zoom*dist/pinch);pinch=dist}
- else{yaw+=(e.clientX-old[0])*.008;pitch=Math.max(-1.45,Math.min(1.45,pitch+(e.clientY-old[1])*.008));draw()}
+ else{yaw-=(e.clientX-old[0])*.008;pitch=Math.max(-1.45,Math.min(1.45,pitch+(e.clientY-old[1])*.008));draw()}
 });
 for(const e of ["pointerup","pointercancel","lostpointercapture"])modelCanvas.addEventListener(e,x=>{pointers.delete(x.pointerId);pinch=0});
 $("resetView").addEventListener("click",()=>{yaw=-.65;pitch=.45;zoom=1;draw()});
