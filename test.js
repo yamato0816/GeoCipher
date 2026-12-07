@@ -68,13 +68,13 @@ for(const language of ["en","ja"]){
   assert.equal(v.rules.length,0);
   assert(v.runs.every(t=>t.font===v.carrierFont));
   assert(v.runs.every(t=>!t.text.includes("NEVER PRINT TITLE")));
-  assert(v.pageWidth<595&&v.pageHeight<842);
-  assert(Math.abs(v.box.x-24)<.01&&Math.abs(v.box.y-24)<.01);
-  assert(Math.abs(v.pageWidth-v.box.x-v.box.w-24)<.01);
-  assert(Math.abs(v.pageHeight-v.box.y-v.box.h-24)<.01);
+  assert.equal(v.pageWidth,426);assert.equal(v.pageHeight,426);
+  assert(v.box.x>=23.99&&v.box.y>=23.99);
+  assert(Math.abs(2*v.box.x+v.box.w-426)<.02);
+  assert(Math.abs(2*v.box.y+v.box.h-426)<.02);
  }
 }
-console.log("Body-only pages and exact fitted page margins verified.");
+console.log("Body-only pages, uniform dimensions and centered margins verified.");
 
 for(const language of ["en","ja"]){
  for(const classic of [false,true]){
@@ -85,7 +85,17 @@ for(const language of ["en","ja"]){
   const k=doc.pieces.findIndex(m=>m.length===17);
   assert.throws(()=>C.solve(doc.pieces.filter((m,i)=>i!==k)));
   assert.throws(()=>C.solve([...doc.pieces,doc.pieces[k]]));
-  assert(doc.previews.some(p=>p.pageWidth===262.2&&p.pageHeight===294.5));
+  assert(doc.previews.every(p=>p.pageWidth===426&&p.pageHeight===426));
  }
 }
 console.log("Split internal sheet geometry, character counts and missing/duplicate rejection verified.");
+
+for(const language of ["en","ja"])for(const split of [false,true]){
+ const g=C.generate("paper size test","text",false,split),q=C.requirements(g.bytes,false,language,split);
+ const cover=language==="ja"?"観測結果。".repeat(Math.ceil((q.slots+1000)/5)):"A".repeat(q.slots+1000);
+ const pdf=C.pdf(g.pieces,cover,"",{language}),raw=new TextDecoder().decode(pdf),pages=[...raw.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)];
+ assert(pages.length>q.pages);
+ assert(pages.every(m=>m[1]==="426"&&m[2]==="426"));
+ assert.equal(C.solve(C.parsePDF(pdf)).text,"paper size test");
+}
+console.log("Continuation pages use the same square paper size.");
