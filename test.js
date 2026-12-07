@@ -99,3 +99,26 @@ for(const language of ["en","ja"])for(const split of [false,true]){
  assert.equal(C.solve(C.parsePDF(pdf)).text,"paper size test");
 }
 console.log("Continuation pages use the same square paper size.");
+
+for(const split of [false,true])for(const classic of [false,true])for(const language of ["en","ja"]){
+ const payload=classic?"HELLO VIVANT":"幾何学の立体参照";
+ const g=C.generate(payload,"text",classic,split,true),q=C.requirements(g.bytes,classic,language,split,true);
+ assert.equal(q.cells,g.pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length,0));
+ const doc=C.parseDocument(C.pdf(g.pieces,"","",{language})),d=C.solve(doc.pieces);
+ assert.equal(doc.pieces.length,q.pages);assert.equal(d.text,payload);assert.equal(d.referenceCount,96);
+ assert.equal(d.chain.links,g.layers+1);
+ assert.equal(d.sheets[0].entry,d.chain.start);assert.equal(d.sheets.at(-1).exit,d.chain.end);
+ assert(d.sheets.every((s,i)=>!i||d.sheets[i-1].exit===s.entry));
+ assert.equal(new Set(d.readings.slice(0,72).map(r=>r.face+":"+r.referenceIndex)).size,Math.min(72,d.readings.length));
+ assert.throws(()=>C.solve(doc.pieces.filter(m=>m.length!==18)));
+ assert.throws(()=>C.solve(doc.pieces.slice(1)));
+ assert.throws(()=>C.solve([...doc.pieces,doc.pieces[0]]));
+ // Alter a reference hole but retain all matching seams. The payload must fail.
+ let outer=doc.pieces.filter(m=>m.length===18),face=d.faces[2],hole=face.referenceHoles[0],tile=face.tiles[0];
+ let damaged=doc.pieces.slice(),canonical=tile.mat.map(r=>r.slice()),[x,y]=hole,nx=x===4?5:4;
+ assert.equal(canonical[y][x],0);assert.equal(canonical[y][nx],1);
+ canonical[y][x]=1;canonical[y][nx]=0;
+ damaged[doc.pieces.indexOf(outer[tile.id])]=C.rots(canonical)[(4-tile.rotation)%4];
+ assert.throws(()=>C.solve(damaged));
+}
+console.log("v2: cube seams, internal chain, exterior reference dependence and legacy regression checks passed.");
