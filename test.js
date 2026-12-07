@@ -176,3 +176,16 @@ console.log("v4: direct surface/interior payload, 3D mesh and OBJ export verifie
  assert(!M.obj(d).includes("hole_light"));
  console.log("v4.2: persistent inventory, emissive apertures, export isolation verified.");
 }
+
+{
+ const g=C.generate("HELLO VIVANT","text",true,true,"direct"),d=C.solve(g.pieces),source=g.pieces.map((m,i)=>({m,x:.02+(i%10)*.095,y:.08+Math.floor(i/10)*.1,w:.075,h:.08}));
+ const sc=M.pageScene(d,source,0,1.2);
+ assert.equal(sc.objects.length,g.pieces.length);
+ for(let i=0;i<source.length;i++){
+  const o=source[i],a=M.point(sc.objects[i].model,[0,0,0]),b=M.point(sc.objects[i].model,[o.m.length,o.m.length,0]);
+  assert(Math.abs(a[0]-(o.x-.5)*2*1.2)<1e-8&&Math.abs(a[1]+(o.y-.5)*2)<1e-8);
+  assert(Math.abs(b[0]-(o.x+o.w-.5)*2*1.2)<1e-8&&Math.abs(b[1]+(o.y+o.h-.5)*2)<1e-8);
+ }
+ for(const p of [.1,.25,.4,.55,.8,1])assert.equal(M.pageScene(d,source,p,1.2).objects.length,g.pieces.length);
+ console.log("v4.3: exact page-to-mesh position continuity verified.");
+}
