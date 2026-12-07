@@ -156,9 +156,9 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
   if(remainder){
    let lines=[],row="";
    for(let word of remainder.split(/\s+/)){
-    while(word.length>76){if(row){lines.push(row);row=""}lines.push(word.slice(0,76));word=word.slice(76)}
+    while(word.length>44){if(row){lines.push(row);row=""}lines.push(word.slice(0,44));word=word.slice(44)}
     if(!word)continue;
-    if(row&&row.length+word.length+1>76){lines.push(row);row=word}else row+=(row?" ":"")+word;
+    if(row&&row.length+word.length+1>44){lines.push(row);row=word}else row+=(row?" ":"")+word;
    }if(row)lines.push(row);
    for(let i=0;i<lines.length;i+=36){
     let chunk=lines.slice(i,i+36),height=48+chunk.length*14,body="";
