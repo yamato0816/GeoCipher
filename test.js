@@ -189,3 +189,20 @@ console.log("v4: direct surface/interior payload, 3D mesh and OBJ export verifie
  for(const p of [.1,.25,.4,.55,.8,1])assert.equal(M.pageScene(d,source,p,1.2).objects.length,g.pieces.length);
  console.log("v4.3: exact page-to-mesh position continuity verified.");
 }
+
+{
+ const d=C.solve(C.generate("HELLO VIVANT","text",true,true,"direct").pieces);
+ for(let stage=1;stage<=4;stage++)for(const p of [0,.3,.55,.79,.8,.81,.88,.96,1]){
+  const sc=M.scene(d,stage,p),count=sc.objects.filter(o=>o.name==="hole_light").length;
+  if(stage<4||p<=.8){assert.equal(count,0);assert.equal(sc.glow,0)}
+  else{assert.equal(count,56);assert(sc.glow>0)}
+ }
+ assert.equal(M.scene(d,4,1).glow,1);
+ for(const aspect of [.55,.82,1.4,2])for(const yaw of [-6,-1,0,1,3,6])for(const pitch of [-1.45,-.3,0,.45,1.45])for(const zoom of [.55,1,2.5])for(const open of [true,false]){
+  const cam=M.orbitCamera("cube",aspect,yaw,pitch,zoom,open),v=cam.vp;
+  assert.deepEqual(cam.target,[0,0,0]);
+  assert(Math.abs(v[12]/v[15])<1e-10&&Math.abs(v[13]/v[15])<1e-10);
+  assert(Math.abs(Math.hypot(...cam.eye)-cam.dist)<1e-8);
+ }
+ console.log("v4.4: final-only illumination and centered orbit verified.");
+}
