@@ -109,6 +109,7 @@ function parsePageJP(runs){
 }
 
 function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={}){
+ if((cover||"").length>250000)fail("表向き本文は25万文字以内にしてください。");
  if(options.language==="ja")return pdfJapanese(pieces,cover,title,options);
  let custom=clean(cover||""),source=custom||makeCover(""),words=source.trim().split(/\s+/),wordIndex=0,pending="",pages=[],safe=clean(title).slice(0,72)||"RESEARCH NOTES";
  if(custom&&options.strict&&coverCount(custom)<pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length*(m.length===18?3:2),0))fail("英語本文が推奨文字数に達していません。");
@@ -160,6 +161,24 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
   }
   s+=rule(72,70,523)+"0.32 0.37 0.40 rg\n"+tx("F3",8,72,54,"Fictional research document | For demonstration only")+tx("F3",8,475,54,(i+1)+" / "+pieces.length);
   pages.push(s);
+ }
+ // If the custom source has not wrapped, preserve the unconsumed text
+ // in ordinary appendix pages. These use F4 and do not encode a piece.
+ if(custom&&wordIndex<=words.length){
+  let remainder=[pending,...words.slice(wordIndex)].filter(Boolean).join(" ");
+  if(remainder){
+   let lines=[],row="";
+   for(let word of remainder.split(/\s+/)){
+    while(word.length>76){if(row){lines.push(row);row=""}lines.push(word.slice(0,76));word=word.slice(76)}
+    if(!word)continue;
+    if(row&&row.length+word.length+1>76){lines.push(row);row=word}else row+=(row?" ":"")+word;
+   }if(row)lines.push(row);
+   for(let i=0;i<lines.length;i+=36){
+    let body="0.15 0.20 0.24 rg\n"+tx("F3",9,72,794,"RESEARCH NOTES  /  WORKING PAPER")+rule(72,781,523)+tx("F2",17,72,751,safe.length>55?safe.slice(0,52)+"...":safe)+tx("F4",12,72,728,"Supplementary notes");
+    lines.slice(i,i+36).forEach((line,j)=>body+=tx("F4",10,72,700-j*17,line));
+    pages.push(body+rule(72,70,523)+tx("F3",8,72,54,"Supplementary material | No encoded region")+tx("F3",8,475,54,String(pages.length+1)));
+   }
+  }
  }
  let o=[null,"<< /Type /Catalog /Pages 2 0 R >>","","<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>","<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>","<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>"],ids=[];
  for(let s of pages){let i=o.length;ids.push(i);o.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents "+(i+1)+" 0 R >>","<< /Length "+s.length+" >>\nstream\n"+s+"endstream")}
