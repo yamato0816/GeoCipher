@@ -40,24 +40,35 @@ function makeCover(cover){
  return (src+" ").repeat(2);
 }
 function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES"){
- let source=makeCover(cover),pos=0,pages=[],safe=clean(title).slice(0,72)||"RESEARCH NOTES";
- const take=(n)=>{let s="";for(let i=0;i<n;i++)s+=source[pos++%source.length];return s};
- // Keep the next word together when a natural break fits at the end of a row.
- // A cell may contain a normal word space, but never consist solely of spaces.
- function line(row,k){
- let count=row.reduce((a,b)=>a+b,0)*k,raw=take(count);
- let last=raw.lastIndexOf(" ");
- if(count>8&&raw[count-1]!==" "&&source[pos%source.length]!==" "&&last>=count-3&&last>0){
-   let tail=count-last-1;pos-=tail;raw=raw.slice(0,last+1)+" ".repeat(tail);
+ let source=makeCover(cover),words=source.trim().split(/\s+/),wordIndex=0,pending="",pages=[],safe=clean(title).slice(0,72)||"RESEARCH NOTES";
+ const nextWord=()=>words[wordIndex++%words.length];
+ // Fill each contiguous text run independently; avoid splitting words unless
+ // required to preserve the geometry. A trailing space never consumes a cell.
+ function run(cap,k){
+  let out="";
+  while(out.length<cap){
+   if(!pending)pending=nextWord();
+   let room=cap-out.length,sep=out?" ":"";
+   if(pending.length+sep.length<=room){out+=sep+pending;pending="";continue}
+   if(out&&room<k)return out.padEnd(cap," ");
+   let available=room-sep.length;
+   if(available<=0)return out.padEnd(cap," ");
+   if(available===1){out+=sep+pending.slice(0,1);pending=pending.slice(1)}
+   else{out+=sep+pending.slice(0,available-1)+"-";pending=pending.slice(available-1)}
+  }
+  return out
  }
- // Preserve each occupied cell even when a line has trailing justification spaces.
- // Consume following visible text if a cell would otherwise be empty.
- let at=0,out="";
- for(let v of row){if(!v){out+=" ".repeat(k);continue}
-   let cell=raw.slice(at,at+k);at+=k;
-   if(!cell.trim()){let c=" ";while(c===" ")c=take(1);cell=c+" ".repeat(k-1)}
-   out+=cell;
- }return out;
+ function line(row,k){
+  let out="";
+  for(let x=0;x<row.length;){
+   if(!row[x]){out+=" ".repeat(k);x++;continue}
+   let end=x+1;while(end<row.length&&row[end])end++;
+   let text=run((end-x)*k,k);
+   // Guard the exact occupancy invariant, including unusually short tokens.
+   for(let i=0;i<text.length;i+=k)if(!text.slice(i,i+k).trim())fail("本文配置の生成に失敗しました");
+   out+=text;x=end
+  }
+  return out
  }
  const tx=(font,z,x,y,s)=>"BT /"+font+" "+z+" Tf 1 0 0 1 "+x.toFixed(2)+" "+y.toFixed(2)+" Tm ("+esc(s)+") Tj ET\n";
  const rule=(x1,y,x2)=>"0.72 0.75 0.77 RG 0.5 w "+x1+" "+y+" m "+x2+" "+y+" l S\n";
@@ -68,6 +79,14 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES"){
   s+=tx("F4",12,72,728,chapter)+"0.12 0.12 0.12 rg\n";
   if(m.length===18)s+=tx("F4",10,72,700,"This section records the assumptions and observations relevant to the analysis.");
   for(let y=0;y<m.length;y++)s+=tx("F1",l.size,l.x,l.y-y*l.dy,line(m[y],l.chars));
+  // Editorial context outside the fixed carrier area.
+  if(m.length===18){
+   s+=rule(111,270,484)+tx("F2",12,111,251,"Notes on interpretation");
+   const note=["The observations recorded in this section are intended to support a","comparison of alternative models. Each result should be interpreted","within the assumptions and limitations of the analytical framework.","Independent validation is necessary before applying these conclusions","to a different system or a different set of boundary conditions."];
+   note.forEach((text,j)=>s+=tx("F4",11,111,231-j*16,text));
+  }else{
+   s+=tx("F4",10,109,160,"The reported observations are subject to the limitations of the model.");
+  }
   s+=rule(72,70,523)+"0.32 0.37 0.40 rg\n"+tx("F3",8,72,54,"Fictional research document | For demonstration only")+tx("F3",8,475,54,(i+1)+" / "+pieces.length);
   pages.push(s);
  }
