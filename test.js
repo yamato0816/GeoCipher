@@ -22,3 +22,28 @@ for(const cover of ["a","A short note. This document presents a comparison.","a 
  const g=C.generate("layout test");assert.equal(C.solve(C.parsePDF(C.pdf(g.pieces,cover))).text,"layout test");passed++;
 }
 console.log(passed+" roundtrip tests passed; invalid inputs rejected.");
+
+ // Closed contour loops must represent exactly the occupied area.
+ function checkContour(m){
+  let area=0,count=0,expected=0,seen=new Set();
+  for(const loop of C.contours(m)){
+   assert.deepEqual(loop[0],loop.at(-1));
+   for(let i=1;i<loop.length;i++){
+    let [x,y]=loop[i-1],[u,v]=loop[i];
+    area+=(x*v-y*u)/2;count++;
+    let key=[String(loop[i-1]),String(loop[i])].sort().join("|");
+    assert(!seen.has(key));seen.add(key);
+   }
+  }
+  for(let y=0;y<m.length;y++)for(let x=0;x<m[y].length;x++)if(m[y][x])expected+=[m[y-1]?.[x],m[y+1]?.[x],m[y][x-1],m[y][x+1]].filter(v=>!v).length;
+  assert.equal(count,expected);assert.equal(area,m.flat().filter(Boolean).length);
+ }
+ let outlineCount=0;
+ for(let i=0;i<20;i++){
+  let g=C.generate("HELLO VIVANT","text",true),doc=C.parseDocument(C.pdf(g.pieces));
+  assert.equal(doc.previews.length,g.pieces.length);
+  assert.equal(C.solve(doc.pieces).text,"HELLO VIVANT");
+  doc.pieces.forEach(m=>{checkContour(m);outlineCount++});
+ }
+ for(let i=0;i<100;i++)checkContour(Array.from({length:8},()=>Array.from({length:8},()=>Math.random()>.5?1:0)));
+ console.log(outlineCount+" generated contours and 100 random masks verified.");
