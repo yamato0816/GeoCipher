@@ -14,11 +14,49 @@ function marker(m){if(m[4][4]||m[4][5]||m[5][4])return -1;let a=[];for(let i=0;i
 function outer(){let keys=[];for(let a=0;a<12;a++)for(let b=a+1;b<12;b++)for(let c=b+1;c<12;c++)keys.push((1<<a)|(1<<b)|(1<<c));keys=shuffle(keys);let out=[];for(let f=0;f<6;f++){let[a,b,c,d]=keys.slice(f*4,f*4+4),e=[[0,a,b,0],[0,0,c,-a],[-b,d,0,0],[-c,0,0,-d]];for(let q=0;q<4;q++){let m=mat(P);for(let y=1;y<=16;y++)for(let x=1;x<=16;x++)m[y][x]=1;e[q].forEach((k,s)=>{if(k)seam(m,s,k)});if(q===0){m[4][4]=m[4][5]=m[5][4]=0;m[8][5+f]=0}out.push(m)}}return out}
 const groups=c=>c?[[1,1],[3,1],[1,3],[3,3]]:Array.from({length:25},(_,i)=>[i%5,Math.floor(i/5)]);
 function sheet(index,c,vs){let m=mat(N,1);m[0][1]=m[0][2]=m[0][4]=0;for(let i=0;i<7;i++)if(index&(1<<i))m[0][7+i]=0;if(c)m[0][16]=0;groups(c).forEach(([x,y],i)=>{let n=vs[i]||0;m[3+y*5+(n>>2)][3+x*5+(n&3)]=0});return m}
-function generate(s,t="text",classic=false){let p=packet(s,t),ns=Array.from(p).flatMap(b=>[b>>4,b&15]),g=classic?4:25,count=classic?11:Math.ceil(ns.length/g);if(ns.length>count*g||count>MAX)fail(classic?"44穴モードは最大13バイトです":"容量上限です");let pieces=outer();for(let i=0;i<count;i++)pieces.push(sheet(i,classic,ns.slice(i*g,i*g+g)));return{pieces:shuffle(pieces.map(m=>rots(m)[Math.floor(Math.random()*4)])),bytes:p.length-9,layers:count,holes:count*g,classic}}
+// v1.6: each internal sheet can be represented by four smaller text shapes.
+ // The visible top tab carries the layer and quadrant. It is a registration
+ // key only; the underlying 15x15 data region is retained unchanged.
+ function quarter(index,q,m){
+  let a=mat(17),code=index*4+q;
+  a[0][2]=a[0][16]=1;
+  for(let bit=0;bit<9;bit++)a[0][4+bit]=(code>>bit)&1;
+  for(let x=2;x<17;x++)a[1][x]=1;
+  for(let y=0;y<15;y++)for(let x=0;x<15;x++)a[y+2][x+2]=m[y+15*(q>>1)][x+15*(q&1)];
+  return a;
+ }
+ function readQuarter(m){
+  const variants=rots(m),ok=variants.map((a,rotation)=>({a,rotation})).filter(({a})=>
+   a.every(row=>!row[0]&&!row[1])&&a[0][2]&&a[0][16]&&a[1].slice(2).every(Boolean)&&
+   [3,13,14,15].every(x=>!a[0][x]));
+  if(ok.length!==1)fail("分割ピースの位置キーが不正です");
+  let {a,rotation}=ok[0],code=0;
+  for(let bit=0;bit<9;bit++)code|=a[0][4+bit]<<bit;
+  return {index:code>>2,q:code&3,rotation,source:m,mat:a,body:a.slice(2).map(r=>r.slice(2))};
+ }
+ function joinQuarters(pieces){
+  const groups=new Map();
+  for(const m of pieces){
+   let t=readQuarter(m);
+   if(!groups.has(t.index))groups.set(t.index,Array(4).fill(null));
+   let a=groups.get(t.index);
+   if(a[t.q])fail("分割ピースが重複しています");
+   a[t.q]=t;
+  }
+  return [...groups].map(([index,parts])=>{
+   if(parts.some(p=>!p))fail("内部の板 "+(index+1)+" に必要な4枚が揃っていません");
+   let m=mat(30);
+   for(let q=0;q<4;q++)for(let y=0;y<15;y++)for(let x=0;x<15;x++)m[y+15*(q>>1)][x+15*(q&1)]=parts[q].body[y][x];
+   let sheet=readSheet(m);
+   if(sheet.index!==index||sheet.mat!==m)fail("分割キーと元の板の方向・番号が一致しません");
+   return {...sheet,parts};
+  });
+ }
+ function generate(s,t="text",classic=false,split=false){let p=packet(s,t),ns=Array.from(p).flatMap(b=>[b>>4,b&15]),g=classic?4:25,count=classic?11:Math.ceil(ns.length/g);if(ns.length>count*g||count>MAX)fail(classic?"44穴モードは最大13バイトです":"容量上限です");let pieces=outer();for(let i=0;i<count;i++){let m=sheet(i,classic,ns.slice(i*g,i*g+g));if(split)for(let q=0;q<4;q++)pieces.push(quarter(i,q,m));else pieces.push(m)}return{pieces:shuffle(pieces.map(m=>rots(m)[Math.floor(Math.random()*4)])),bytes:p.length-9,layers:count,holes:count*g,classic}}
 function solveFaces(tiles){if(tiles.length!==24)fail("外枠は24枚必要です");let vv=tiles.flatMap((m,id)=>rots(m).map(mat=>({id,mat,e:edges(mat),f:marker(mat)}))),used=new Set(),faces=[];
 for(let f=0;f<6;f++){let ss=[];for(let a of vv.filter(p=>p.f===f&&!used.has(p.id)&&!p.e[0]&&!p.e[3]&&p.e[1]>0&&p.e[2]>0))for(let b of vv.filter(p=>!used.has(p.id)&&p.id!==a.id&&!p.e[0]&&!p.e[1]&&p.e[3]===-a.e[1]&&p.e[2]>0))for(let c of vv.filter(p=>!used.has(p.id)&&![a.id,b.id].includes(p.id)&&!p.e[2]&&!p.e[3]&&p.e[0]===-a.e[2]&&p.e[1]>0))for(let d of vv.filter(p=>!used.has(p.id)&&![a.id,b.id,c.id].includes(p.id)&&!p.e[1]&&!p.e[2]&&p.e[0]===-b.e[2]&&p.e[3]===-c.e[1])){let m=mat(32),ok=true;[a,b,c,d].forEach((p,q)=>p.mat.forEach((r,y)=>r.forEach((v,x)=>{if(!v)return;let X=x-1+(q%2)*16,Y=y-1+(q>>1)*16;if(X<0||X>=32||Y<0||Y>=32||m[Y][X])ok=false;else m[Y][X]=1})));if(ok&&m.flat().filter(v=>!v).length===4)ss.push({face:f,mat:m,tiles:[a,b,c,d]})}if(ss.length!==1)fail("面"+(f+1)+"の接合が一意ではありません ("+ss.length+")");let s=ss[0];s.tiles.forEach(p=>used.add(p.id));faces.push(s)}return faces}
 function readSheet(m){let a=rots(m).filter(r=>!r[0][1]&&!r[0][2]&&!r[0][4]&&r[29].every(Boolean)&&r.every(row=>row[0]&&row[29]));if(a.length!==1)fail("内部ピースの向きが不明です");m=a[0];let index=0;for(let i=0;i<7;i++)if(!m[0][7+i])index|=1<<i;let classic=!m[0][16],values=[],holes=[],expected=sheet(index,classic,[]);for(let[gx,gy]of groups(classic)){let found=[];for(let n=0;n<16;n++){let x=3+gx*5+(n&3),y=3+gy*5+(n>>2);if(!m[y][x])found.push(n);expected[y][x]=1}if(found.length!==1)fail("空洞が破損しています");let n=found[0],x=3+gx*5+(n&3),y=3+gy*5+(n>>2);expected[y][x]=0;values.push(n);holes.push([x,y])}if(expected.some((r,y)=>r.some((v,x)=>v!==m[y][x])))fail("規格外の空白があります");return{index,classic,values,holes,mat:m}}
-function solve(pieces){let faces=solveFaces(pieces.filter(m=>m.length===18)),sheets=pieces.filter(m=>m.length===30).map(readSheet).sort((a,b)=>a.index-b.index);if(!sheets.length||sheets.some((s,i)=>s.index!==i||s.classic!==sheets[0].classic)||sheets[0].classic&&sheets.length!==11)fail("内部ピースの順序が不正です");let n=sheets.flatMap(s=>s.values),a=Uint8Array.from(Array.from({length:Math.floor(n.length/2)},(_,i)=>n[i*2]*16+n[i*2+1]));return{faces,sheets,holes:sheets.reduce((n,s)=>n+s.holes.length,0),...unpack(a)}}
+function solve(pieces){let faces=solveFaces(pieces.filter(m=>m.length===18)),sheets=[...pieces.filter(m=>m.length===30).map(readSheet),...joinQuarters(pieces.filter(m=>m.length===17))].sort((a,b)=>a.index-b.index);if(!sheets.length||sheets.some((s,i)=>s.index!==i||s.classic!==sheets[0].classic)||sheets[0].classic&&sheets.length!==11)fail("内部ピースの順序が不正です");let n=sheets.flatMap(s=>s.values),a=Uint8Array.from(Array.from({length:Math.floor(n.length/2)},(_,i)=>n[i*2]*16+n[i*2+1]));return{faces,sheets,holes:sheets.reduce((n,s)=>n+s.holes.length,0),...unpack(a)}}
 const CORPUS=["The following report examines the behavior of coupled systems under changing boundary conditions. The measurements are interpreted as observations rather than direct evidence of a particular physical mechanism. A consistent description requires the separation of experimental assumptions from the quantities that are actually recorded.","The theoretical framework considers the relationship between energy transport, material response, and the stability of a controlled environment. Each section develops an independent model and describes the conditions under which its conclusions may no longer apply. The objective is to establish a reproducible method of analysis.","A comparative investigation is proposed to evaluate the sensitivity of the model to variations in initial parameters. The results should be considered in the context of uncertainty, instrument resolution, and the limitations of the available computational resources.","Future work will examine alternative representations of the same experimental system. Geometrical methods may provide a convenient means of organizing information while preserving the distinction between measured quantities and their interpretation. This is a fictional research narrative prepared for a demonstration."];
 const clean=s=>s.normalize("NFKD").replace(/[^\x20-\x7e]/g," ").replace(/\s+/g," ").trim(),esc=s=>s.replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
 const xs=[24,311],ys=[748,392],dy=10;
@@ -48,14 +86,15 @@ function makeCover(cover){
 
 // Count occupied cells, independent of random edge shape and page order.
 // English has 3/2 character slots per outer/inner cell; Japanese has one.
-function requirements(bytes,classic=false,language="en"){
+function requirements(bytes,classic=false,language="en",split=false){
  const layers=classic?11:Math.ceil((bytes+9)*2/25);
  if(!Number.isInteger(bytes)||bytes<1||bytes>(classic?13:1591))return null;
  const outerCells=24*256-6*4;
  let innerCells=0;
  for(let i=0;i<layers;i++)innerCells+=900-(classic?4:25)-3-(classic?1:0)-i.toString(2).replace(/0/g,"").length;
+ if(split)for(let i=0;i<layers*4;i++)innerCells+=17+i.toString(2).replace(/0/g,"").length;
  const cells=outerCells+innerCells,slots=language==="ja"?cells:outerCells*3+innerCells*2;
- return {layers,pages:24+layers,cells,slots,outerCells,innerCells};
+ return {layers,pages:24+layers*(split?4:1),cells,slots,outerCells,innerCells};
 }
 const jpChars=s=>Array.from(s.normalize("NFC").replace(/\s/g,""));
 function coverCount(s,language="en"){return language==="ja"?jpChars(s).length:clean(s).replace(/ /g,"").length}
@@ -95,7 +134,7 @@ function pdfJapanese(pieces,cover,title,options={}){
 }
 function parsePageJP(runs,pageSize){
  let candidates=[];
- for(let n of [18,30]){
+ for(let n of (pageSize.width===595&&pageSize.height===842?[18,30]:[18,30,17])){
   let l=pageSize.width===595&&pageSize.height===842?jpLayout(n):compactLayout(n,"ja"),m=mat(n),seen=new Set();
   if(l.width&&(Math.abs(l.width-pageSize.width)>.01||Math.abs(l.height-pageSize.height)>.01))continue;
   for(let t of runs){if(t.font!=="F5"||t.size!==l.size)continue;
@@ -110,7 +149,7 @@ function parsePageJP(runs,pageSize){
 }
 
 function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={}){
- if((cover||"").length>250000)fail("表向き本文は25万文字以内にしてください。");
+ if((cover||"").length>300000)fail("表向き本文は30万文字以内にしてください。");
  if(options.language==="ja")return pdfJapanese(pieces,cover,title,options);
  let custom=clean(cover||""),source=custom||makeCover(""),words=source.trim().split(/\s+/),wordIndex=0,pending="",pages=[],safe=clean(title).slice(0,72)||"RESEARCH NOTES";
  if(custom&&options.strict&&coverCount(custom)<pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length*(m.length===18?3:2),0))fail("英語本文が推奨文字数に達していません。");
@@ -175,7 +214,7 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
 }
 function parsePageV11(s,pageSize){
  let candidates=[];
- for(let n of [18,30]){
+ for(let n of (pageSize.width===595&&pageSize.height===842?[18,30]:[18,30,17])){
   const l=pageSize.width===595&&pageSize.height===842?layout(n):compactLayout(n),m=mat(n),seen=new Set();
   if(l.width&&(Math.abs(l.width-pageSize.width)>.01||Math.abs(l.height-pageSize.height)>.01))continue;
   for(let v of s.matchAll(/BT \/F1 ([\d.]+) Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g)){
@@ -199,7 +238,7 @@ function textRuns(stream){
  return runs;
 }
 function parseDocument(bytes){
- if(bytes.byteLength>15e6)fail("PDFが大きすぎます");
+ if(bytes.byteLength>25e6)fail("PDFが大きすぎます");
  let s=ascii(bytes),pieces=[],previews=[],page=0;
  if(!s.startsWith("%PDF-"))fail("PDFではありません");
  const sizes=Array.from(s.matchAll(/\/Type \/Page\b[^\r\n]*?\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g),m=>({width:+m[1],height:+m[2]}));
@@ -227,7 +266,7 @@ function parseDocument(bytes){
    add(big?m:m.slice(0,18).map(r=>r.slice(0,18)),runs,{x:xs[j%2],y:ys[j>>1],dy,size:7,chars:2},rules,pageSize);
   }
  }
- if(pieces.length<25||pieces.length>152)fail("GeoCipher v1の文字配置が見つかりません");
+ if(pieces.length<25||pieces.length>536)fail("GeoCipher v1の文字配置が見つかりません");
  return {pieces,previews};
 }
 function parsePDF(bytes){return parseDocument(bytes).pieces}
