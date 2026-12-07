@@ -57,3 +57,21 @@ for(let i=0;i<12;i++){
 }
 assert.throws(()=>C.pdf(C.generate("a").pieces,"短文","研究資料",{language:"ja",strict:true}));
 console.log("Japanese source documents and exact character requirements verified.");
+
+for(const language of ["en","ja"]){
+ const g=C.generate("HELLO VIVANT","text",true);
+ const cover=language==="ja"?"研究資料。":"Research notes about observation and theory.";
+ const doc=C.parseDocument(C.pdf(g.pieces,cover,"NEVER PRINT TITLE",{language}));
+ assert.equal(C.solve(doc.pieces).text,"HELLO VIVANT");
+ assert.equal(doc.previews.length,35);
+ for(const v of doc.previews){
+  assert.equal(v.rules.length,0);
+  assert(v.runs.every(t=>t.font===v.carrierFont));
+  assert(v.runs.every(t=>!t.text.includes("NEVER PRINT TITLE")));
+  assert(v.pageWidth<595&&v.pageHeight<842);
+  assert(Math.abs(v.box.x-24)<.01&&Math.abs(v.box.y-24)<.01);
+  assert(Math.abs(v.pageWidth-v.box.x-v.box.w-24)<.01);
+  assert(Math.abs(v.pageHeight-v.box.y-v.box.h-24)<.01);
+ }
+}
+console.log("Body-only pages and exact fitted page margins verified.");
