@@ -52,11 +52,11 @@ function sheet(index,c,vs){let m=mat(N,1);m[0][1]=m[0][2]=m[0][4]=0;for(let i=0;
    return {...sheet,parts};
   });
  }
- function generate(s,t="text",classic=false,split=false,geometry=false){if(geometry)return generateV2(s,t,classic,split);let p=packet(s,t),ns=Array.from(p).flatMap(b=>[b>>4,b&15]),g=classic?4:25,count=classic?11:Math.ceil(ns.length/g);if(ns.length>count*g||count>MAX)fail(classic?"44穴モードは最大13バイトです":"容量上限です");let pieces=outer();for(let i=0;i<count;i++){let m=sheet(i,classic,ns.slice(i*g,i*g+g));if(split)for(let q=0;q<4;q++)pieces.push(quarter(i,q,m));else pieces.push(m)}return{pieces:shuffle(pieces.map(m=>rots(m)[Math.floor(Math.random()*4)])),bytes:p.length-9,layers:count,holes:count*g,classic}}
+ function generate(s,t="text",classic=false,split=false,geometry=false){if(geometry==="socket")return generateSocket(s,t,classic,split);if(geometry)return generateV2(s,t,classic,split);let p=packet(s,t),ns=Array.from(p).flatMap(b=>[b>>4,b&15]),g=classic?4:25,count=classic?11:Math.ceil(ns.length/g);if(ns.length>count*g||count>MAX)fail(classic?"44穴モードは最大13バイトです":"容量上限です");let pieces=outer();for(let i=0;i<count;i++){let m=sheet(i,classic,ns.slice(i*g,i*g+g));if(split)for(let q=0;q<4;q++)pieces.push(quarter(i,q,m));else pieces.push(m)}return{pieces:shuffle(pieces.map(m=>rots(m)[Math.floor(Math.random()*4)])),bytes:p.length-9,layers:count,holes:count*g,classic}}
 function solveFaces(tiles){if(tiles.length!==24)fail("外枠は24枚必要です");let vv=tiles.flatMap((m,id)=>rots(m).map(mat=>({id,mat,e:edges(mat),f:marker(mat)}))),used=new Set(),faces=[];
 for(let f=0;f<6;f++){let ss=[];for(let a of vv.filter(p=>p.f===f&&!used.has(p.id)&&!p.e[0]&&!p.e[3]&&p.e[1]>0&&p.e[2]>0))for(let b of vv.filter(p=>!used.has(p.id)&&p.id!==a.id&&!p.e[0]&&!p.e[1]&&p.e[3]===-a.e[1]&&p.e[2]>0))for(let c of vv.filter(p=>!used.has(p.id)&&![a.id,b.id].includes(p.id)&&!p.e[2]&&!p.e[3]&&p.e[0]===-a.e[2]&&p.e[1]>0))for(let d of vv.filter(p=>!used.has(p.id)&&![a.id,b.id,c.id].includes(p.id)&&!p.e[1]&&!p.e[2]&&p.e[0]===-b.e[2]&&p.e[3]===-c.e[1])){let m=mat(32),ok=true;[a,b,c,d].forEach((p,q)=>p.mat.forEach((r,y)=>r.forEach((v,x)=>{if(!v)return;let X=x-1+(q%2)*16,Y=y-1+(q>>1)*16;if(X<0||X>=32||Y<0||Y>=32||m[Y][X])ok=false;else m[Y][X]=1})));if(ok&&m.flat().filter(v=>!v).length===4)ss.push({face:f,mat:m,tiles:[a,b,c,d]})}if(ss.length!==1)fail("面"+(f+1)+"の接合が一意ではありません ("+ss.length+")");let s=ss[0];s.tiles.forEach(p=>used.add(p.id));faces.push(s)}return faces}
 function readSheet(m){let a=rots(m).filter(r=>!r[0][1]&&!r[0][2]&&!r[0][4]&&r[29].every(Boolean)&&r.every(row=>row[0]&&row[29]));if(a.length!==1)fail("内部ピースの向きが不明です");m=a[0];let index=0;for(let i=0;i<7;i++)if(!m[0][7+i])index|=1<<i;let classic=!m[0][16],values=[],holes=[],expected=sheet(index,classic,[]);for(let[gx,gy]of groups(classic)){let found=[];for(let n=0;n<16;n++){let x=3+gx*5+(n&3),y=3+gy*5+(n>>2);if(!m[y][x])found.push(n);expected[y][x]=1}if(found.length!==1)fail("空洞が破損しています");let n=found[0],x=3+gx*5+(n&3),y=3+gy*5+(n>>2);expected[y][x]=0;values.push(n);holes.push([x,y])}if(expected.some((r,y)=>r.some((v,x)=>v!==m[y][x])))fail("規格外の空白があります");return{index,classic,values,holes,mat:m}}
-function solve(pieces){if(pieces.some(m=>m.length===20||m.length===38))return solveV2(pieces);let faces=solveFaces(pieces.filter(m=>m.length===18)),sheets=[...pieces.filter(m=>m.length===30).map(readSheet),...joinQuarters(pieces.filter(m=>m.length===17))].sort((a,b)=>a.index-b.index);if(!sheets.length||sheets.some((s,i)=>s.index!==i||s.classic!==sheets[0].classic)||sheets[0].classic&&sheets.length!==11)fail("内部ピースの順序が不正です");let n=sheets.flatMap(s=>s.values),a=Uint8Array.from(Array.from({length:Math.floor(n.length/2)},(_,i)=>n[i*2]*16+n[i*2+1]));return{faces,sheets,holes:sheets.reduce((n,s)=>n+s.holes.length,0),...unpack(a)}}
+function solve(pieces){if(pieces.some(m=>[22,24,42,44,64,84].includes(m.length)))return solveSocket(pieces);if(pieces.some(m=>m.length===20||m.length===38))return solveV2(pieces);let faces=solveFaces(pieces.filter(m=>m.length===18)),sheets=[...pieces.filter(m=>m.length===30).map(readSheet),...joinQuarters(pieces.filter(m=>m.length===17))].sort((a,b)=>a.index-b.index);if(!sheets.length||sheets.some((s,i)=>s.index!==i||s.classic!==sheets[0].classic)||sheets[0].classic&&sheets.length!==11)fail("内部ピースの順序が不正です");let n=sheets.flatMap(s=>s.values),a=Uint8Array.from(Array.from({length:Math.floor(n.length/2)},(_,i)=>n[i*2]*16+n[i*2+1]));return{faces,sheets,holes:sheets.reduce((n,s)=>n+s.holes.length,0),...unpack(a)}}
 
 // v2 geometric assembly. Profiles are never interpreted as ordinal IDs.
 // They are compared as complementary, oriented boundary shapes.
@@ -83,9 +83,10 @@ const mate=(p,reverse)=>reverse?flipProfile(p):oppositeProfile(p);
 const same=(a,b)=>a.every((v,i)=>v===b[i]);
 function sideProfiles(tiles){return [[tiles[0].e[0],tiles[1].e[0]],[tiles[1].e[1],tiles[3].e[1]],[tiles[2].e[2],tiles[3].e[2]],[tiles[0].e[3],tiles[2].e[3]]]}
 function boundaryCell(n,s,p,out){return s===0?[p,out?0:1]:s===1?[out?n-1:n-2,p]:s===2?[p,out?n-1:n-2]:[out?0:1,p]}
-function putProfile(m,s,k){for(let i=0;i<12;i++)if(Math.abs(k)&(1<<i)){let [x,y]=boundaryCell(m.length,s,i+3,k>0);m[y][x]=k>0?1:0}}
+const profileOffset=n=>[22,24,42,44,64,84].includes(n)?(n-12)/2:3;
+function putProfile(m,s,k){for(let i=0;i<12;i++)if(Math.abs(k)&(1<<i)){let [x,y]=boundaryCell(m.length,s,i+profileOffset(m.length),k>0);m[y][x]=k>0?1:0}}
 function getProfiles(m){return [0,1,2,3].map(s=>{
- let a=0,b=0;for(let i=0;i<12;i++){let [x,y]=boundaryCell(m.length,s,i+3,true),[u,v]=boundaryCell(m.length,s,i+3,false);if(m[y][x])a|=1<<i;if(!m[v][u])b|=1<<i}
+ let a=0,b=0;for(let i=0;i<12;i++){let p=i+profileOffset(m.length),[x,y]=boundaryCell(m.length,s,p,true),[u,v]=boundaryCell(m.length,s,p,false);if(m[y][x])a|=1<<i;if(!m[v][u])b|=1<<i}
  if(a&&b)return null;return a||-b;
 })}
 function tileSet(base,inner,outerSides){
@@ -109,7 +110,7 @@ function assembleTiles(ts){
 // Match four corners by complementary seam contours. Each profile is unique
 // up to reversal, and the distinction between seam and exterior is geometric.
 function groupTiles(input,kind){
- const planar=k=>k!==null&&k!==0&&(kind==="face"?pop(k)===3:pop(k)>=3&&pop(k)<=5);
+ const planar=k=>k!==null&&k!==0&&(kind!=="sheet"?pop(k)===3:pop(k)>=3&&pop(k)<=5);
  const ext=k=>k!==null&&!planar(k);
  const vv=input.flatMap((m,id)=>rots(m).map((a,rotation)=>({id,source:m,mat:a,rotation,e:getProfiles(a)}))).filter(t=>t.e.every(k=>k!==null));
  const lists=[new Map(),new Map(),new Map()];
@@ -174,7 +175,7 @@ function referenceAt(refs,i){
 function offsetHole(value,reference,sign){
  return (((value>>2)+sign*(reference>>2)+4)%4)*4+((value&3)+sign*(reference&3)+4)%4
 }
-function makeCube(){
+function makeCube(socketBodies=null){
  let sides=Array.from({length:6},()=>Array.from({length:4},()=>[0,0]));
  const planar=profilePool([3]),regular=profilePool([4]),lid=profilePool([5]),start=take(profilePool([7])),end=take(profilePool([8]));
  for(const link of cubeLinks){
@@ -185,11 +186,11 @@ function makeCube(){
   if(from.f===5&&from.e===0)p[0]=-end;
   sides[from.f][from.e]=p;sides[to.f][to.e]=mate(p,reverse)
  }
- let refs=randomReferences(),tiles=[];for(let f=0;f<6;f++)tiles.push(...tileSet(faceBody(refs[f]),Array.from({length:4},()=>take(planar)),sides[f]));
+ let refs=randomReferences(),tiles=[];for(let f=0;f<6;f++)tiles.push(...tileSet(socketBodies?socketBodies[f]:faceBody(refs[f]),Array.from({length:4},()=>take(planar)),sides[f]));
  return {tiles,start,end,refs}
 }
-function solveCube(tiles){
- let faces=groupTiles(tiles,"face");
+function solveCube(tiles,socket=false){
+ let faces=groupTiles(tiles,socket?"socketFace":"face");
  if(faces.length!==6)fail("6面が必要です");
  let variants=faces.map((f,id)=>{let a={...f,id},v=[a];for(let i=1;i<4;i++)v.push(rotateFace(v[i-1]));return v}).flat();
  const lid=v=>v.sides.flat().every(k=>[5,7].includes(pop(k)))&&pop(v.sides[0][0])===7&&v.sides[0][0]>0;
@@ -211,6 +212,7 @@ function solveCube(tiles){
  let result=answers[0].map((f,i)=>({...f,face:i}));
  let start=result[4].sides[0][0],end=-result[5].sides[0][0];
  if(pop(start)!==7||pop(end)!==8||end<0)fail("蓋と底の接合形状が不正です");
+ if(socket)return {faces:result,start,end};
  let refs=result.map(f=>faceReference(f.mat));
  return {faces:result.map((f,i)=>({...f,references:refs[i],referenceHoles:faceGroups.map(([x,y],j)=>[x+1+(refs[i][j]&3),y+1+(refs[i][j]>>2)])})),start,end,refs}
 }
@@ -274,6 +276,149 @@ function solveV2(pieces){
  return {faces:cube.faces,sheets,holes:n.length,referenceCount:96,geometry:true,chain:{start:cube.start,end:cube.end,links:sheets.length+1},readings:encoded.map((value,i)=>({face:axisFaces[i%6],referenceIndex:Math.floor(i/6)<12?Math.floor(i/6):12+(Math.floor(i/6)-12)%4,reference:referenceAt(cube.refs,i),position:value,value:n[i]})),...unpack(a)}
 }
 
+
+// v3: actual tabs match apertures on two opposite cube walls.
+const socketOuterSizes=[24,44,64,84],isOuter=m=>m.length===18||socketOuterSizes.includes(m.length);
+const socketK=count=>Math.ceil((count+24)/40),socketN=k=>40*k+4;
+const socketRefs=N=>Array.from({length:16},(_,i)=>[[3,8,N-12,N-7][i%4],[3,8,N-12,N-7][i>>2]]);
+function slotColumns(N,count){
+ const reserved=new Set(socketRefs(N).flatMap(([x])=>[x,x+1,x+2,x+3]));
+ const available=Array.from({length:N},(_,i)=>i).filter(x=>x>=3&&x<N-3&&Math.abs(x-(N-1)/2)>1.5&&!reserved.has(x));
+ if(available.length<count)fail("外壁の差し込み口が不足しています");
+ return Array.from({length:count},(_,i)=>available[Math.floor((i+.5)*available.length/count)])
+}
+const tabsKey=t=>t.left.join(",")+"|"+t.right.join(",");
+function randomTabs(count){
+ const result=[],seen=new Set();
+ while(result.length<count){
+  const rand=n=>Math.floor(Math.random()*n),a=4+rand(12),b=24+rand(12),c=4+rand(11),d=24+rand(11),t={left:[a,b],right:[c,c+1,d,d+1]},key=tabsKey(t);
+  if(!seen.has(key)){seen.add(key);result.push(t)}
+ }return result
+}
+function socketFaceBody(N,refs,mounts=[],face=-1){
+ const m=mat(N,1),k=(N-4)/40;
+ socketRefs(N).forEach(([x,y],i)=>{let n=refs[i];m[y+(n>>2)][x+(n&3)]=0});
+ if(face===0||face===1)for(const mount of mounts){
+  let x=face===0?mount.column:N-1-mount.column,t=face===0?mount.tabs.right:mount.tabs.left;
+  for(const y of t)for(let j=0;j<k;j++)m[2+y*k+j][x]=0
+ }return m
+}
+const socketGroups=classic=>classic?[[8,8],[28,8],[8,28],[28,28]]:Array.from({length:25},(_,i)=>[[3,8,13,23,28,33][i%6],[3,8,13,23,28,33][Math.floor(i/6)]]);
+function socketSheetBody(classic,values){
+ let m=mat(40,1);socketGroups(classic).forEach(([x,y],i)=>{let n=values[i]||0;m[y+(n>>2)][x+(n&3)]=0});return m
+}
+function socketSheetMatrix(body,tabs){
+ const m=mat(42);
+ for(let y=0;y<40;y++)for(let x=0;x<40;x++)m[y+1][x+1]=body[y][x];
+ for(const y of tabs.left)m[y+1][0]=1;
+ for(const y of tabs.right)m[y+1][41]=1;
+ return m
+}
+function makeSocketSheet(body,tabs,split,pool){
+ if(!split)return [socketSheetMatrix(body,tabs)];
+ const mask=(a,half)=>a.filter(y=>Math.floor(y/20)===half).reduce((n,y)=>n|(1<<(y%20-4)),0);
+ return tileSet(body,Array.from({length:4},()=>take(pool)),[[0,0],[mask(tabs.right,0),mask(tabs.right,1)],[0,0],[mask(tabs.left,0),mask(tabs.left,1)]])
+}
+function generateSocket(s,t="text",classic=false,split=true){
+ let p=packet(s,t),ns=Array.from(p).flatMap(b=>[b>>4,b&15]),g=classic?4:25,count=classic?11:Math.ceil(ns.length/g);
+ if(ns.length>count*g||count>MAX)fail("容量上限です");
+ const k=socketK(count),N=socketN(k),refs=randomReferences(),tabs=randomTabs(count),columns=slotColumns(N,count),mounts=tabs.map((tabs,i)=>({tabs,column:columns[i]}));
+ const cube=makeCube(refs.map((ref,i)=>socketFaceBody(N,ref,mounts,i))),pieces=cube.tiles.slice(),pool=profilePool([3,4,5]);
+ for(let i=0;i<count;i++){
+  const values=Array.from({length:g},(_,j)=>offsetHole(ns[i*g+j]||0,referenceAt(refs,i*g+j),1));
+  pieces.push(...makeSocketSheet(socketSheetBody(classic,values),tabs[i],split,pool))
+ }
+ return {pieces:shuffle(pieces.map(m=>rots(m)[Math.floor(Math.random()*4)])),bytes:p.length-9,layers:count,holes:count*g,classic,geometry:true,socket:true}
+}
+function validTabs(t){
+ return t.left.length===2&&t.right.length===4&&t.left[0]>=4&&t.left[0]<=15&&t.left[1]>=24&&t.left[1]<=35&&
+ t.right[0]>=4&&t.right[1]===t.right[0]+1&&t.right[1]<=15&&t.right[2]>=24&&t.right[3]===t.right[2]+1&&t.right[3]<=35
+}
+function readSocketSheet(m){
+ const found=[];
+ for(const a of rots(m)){
+  const tabs={left:[],right:[]};
+  for(let y=0;y<40;y++){if(a[y+1][0])tabs.left.push(y);if(a[y+1][41])tabs.right.push(y)}
+  if(!validTabs(tabs))continue;
+  for(const classic of [true,false]){
+   const values=[],holes=[];let ok=true;
+   for(const [x,y] of socketGroups(classic)){
+    let n=[];for(let i=0;i<16;i++)if(!a[y+1+(i>>2)][x+1+(i&3)])n.push(i);
+    if(n.length!==1){ok=false;break}values.push(n[0]);holes.push([x+1+(n[0]&3),y+1+(n[0]>>2)])
+   }
+   if(ok&&socketSheetMatrix(socketSheetBody(classic,values),tabs).every((r,y)=>r.every((v,x)=>v===a[y][x])))found.push({classic,values,holes,tabs,mat:a})
+  }
+ }
+ if(found.length!==1)fail("内部板の突起と空洞の形状が不正です ("+found.length+")");
+ return found[0]
+}
+function readSocketCube(tiles){
+ if(tiles.length!==24||tiles.some(m=>m.length!==tiles[0].length))fail("同じ格子の外枠24枚が必要です");
+ const cube=solveCube(tiles,true),N=cube.faces[0].mat.length-2,k=(N-4)/40;
+ if(!Number.isInteger(k)||k<1||k>4)fail("外壁の格子が不正です");
+ const refs=[],mountSides=[new Map(),new Map()];
+ for(const f of cube.faces){
+  // Remove only known cube-edge notches from the aperture search.
+  // The complete original contour is checked again below.
+  const [a,b,c]=f.tiles,blank=assembleTiles(tileSet(mat(N,1),[a.e[1],a.e[2],b.e[2],c.e[1]],f.sides).map(mat=>({mat})));
+  const body=f.mat.slice(1,N+1).map((r,y)=>r.slice(1,N+1).map((v,x)=>v||!blank[y+1][x+1]?1:0)),ref=[],holeSet=new Set();
+  for(const [x,y] of socketRefs(N)){
+   const holes=[];for(let i=0;i<16;i++)if(!body[y+(i>>2)][x+(i&3)])holes.push(i);
+   if(holes.length!==1)fail("外壁の基準空洞が不正です");
+   ref.push(holes[0]);holeSet.add((y+(holes[0]>>2))*N+x+(holes[0]&3))
+  }
+  refs.push(ref);
+  for(let x=0;x<N;x++){
+   const ys=[];for(let y=0;y<N;y++)if(!body[y][x]&&!holeSet.has(y*N+x))ys.push(y);
+   if(!ys.length)continue;
+   if(f.face>1||ys.some(y=>y<2||y>=N-2))fail("規格外の外壁穴があります "+f.face+" "+x);
+   const rows=[];for(let t=0;t<40;t++){let count=0;for(let j=0;j<k;j++)if(ys.includes(2+t*k+j))count++;
+    if(count&&count!==k)fail("差し込み口の幅が不正です");if(count)rows.push(t)}
+   mountSides[f.face].set(f.face===0?x:N-1-x,rows)
+  }
+ }
+ const columns=[...mountSides[0].keys()].sort((a,b)=>a-b);
+ if(!columns.length||columns.length!==mountSides[1].size||columns.length>MAX||!same(columns,slotColumns(N,columns.length)))fail("前後の外壁の差し込み口が揃いません");
+ const mounts=columns.map(column=>{
+  const tabs={left:mountSides[1].get(column)||[],right:mountSides[0].get(column)};
+  if(!validTabs(tabs))fail("外壁の突起受け形状が不正です");
+  return {column,tabs,x:2*(column+.5)/N-1}
+ });
+ if(new Set(mounts.map(m=>tabsKey(m.tabs))).size!==mounts.length)fail("差し込み口の形状が重複しています");
+ for(const f of cube.faces){
+  const [a,b,c]=f.tiles;
+  const expected=tileSet(socketFaceBody(N,refs[f.face],mounts,f.face),[a.e[1],a.e[2],b.e[2],c.e[1]],f.sides);
+  if(f.tiles.some((t,q)=>t.mat.some((r,y)=>r.some((v,x)=>v!==expected[q][y][x]))))fail("外壁の輪郭が不正です");
+  f.references=refs[f.face];f.referenceHoles=socketRefs(N).map(([x,y],i)=>[x+1+(refs[f.face][i]&3),y+1+(refs[f.face][i]>>2)]);
+  f.socketHoles=[];
+  if(f.face<2)for(let i=0;i<mounts.length;i++){
+   const m=mounts[i],col=f.face===0?m.column:N-1-m.column,ys=f.face===0?m.tabs.right:m.tabs.left;
+   for(const y of ys)f.socketHoles.push({sheet:i,x:col+1,y:2+y*k+1,h:k})
+  }
+ }
+ return {faces:cube.faces,refs,mounts,N,k}
+}
+function solveSocket(pieces){
+ if(pieces.some(m=>!isOuter(m)&&![22,42].includes(m.length))||pieces.some(m=>m.length===18))fail("異なる規格のピースが混在しています");
+ const cube=readSocketCube(pieces.filter(isOuter)),raw=pieces.filter(m=>m.length===42).map(readSocketSheet);
+ for(let f of groupTiles(pieces.filter(m=>m.length===22),"sheet")){
+  const sh=readSocketSheet(f.mat);let turns=0;
+  while(!f.mat.every((r,y)=>r.every((v,x)=>v===sh.mat[y][x]))){if(turns++>=3)fail("内部板の方向が不正です");f=rotateFace(f)}
+  raw.push({...sh,parts:f.tiles.map((t,q)=>({...t,q}))})
+ }
+ const byTabs=new Map();
+ for(const sh of raw){const key=tabsKey(sh.tabs);if(byTabs.has(key))fail("同じ突起の内部板が重複しています");byTabs.set(key,sh)}
+ const sheets=cube.mounts.map((mount,index)=>{
+  const key=tabsKey(mount.tabs),sh=byTabs.get(key);
+  if(!sh)fail("外壁の差し込み口に合う内部板がありません");
+  byTabs.delete(key);return {...sh,index,mount}
+ });
+ if(byTabs.size||sheets.some(sh=>sh.classic!==sheets[0].classic)||sheets[0].classic&&sheets.length!==11)fail("内部板の配置が不正です");
+ const encoded=sheets.flatMap(sh=>sh.values),n=encoded.map((value,i)=>offsetHole(value,referenceAt(cube.refs,i),-1)),a=Uint8Array.from(Array.from({length:Math.floor(n.length/2)},(_,i)=>n[i*2]*16+n[i*2+1]));
+ return {faces:cube.faces,sheets,holes:n.length,referenceCount:96,geometry:true,socket:true,mounts:cube.mounts,grid:cube.N,gridScale:cube.k,
+ readings:encoded.map((value,i)=>({face:axisFaces[i%6],referenceIndex:Math.floor(i/6)<12?Math.floor(i/6):12+(Math.floor(i/6)-12)%4,reference:referenceAt(cube.refs,i),position:value,value:n[i]})),...unpack(a)}
+}
+
 const CORPUS=["The following report examines the behavior of coupled systems under changing boundary conditions. The measurements are interpreted as observations rather than direct evidence of a particular physical mechanism. A consistent description requires the separation of experimental assumptions from the quantities that are actually recorded.","The theoretical framework considers the relationship between energy transport, material response, and the stability of a controlled environment. Each section develops an independent model and describes the conditions under which its conclusions may no longer apply. The objective is to establish a reproducible method of analysis.","A comparative investigation is proposed to evaluate the sensitivity of the model to variations in initial parameters. The results should be considered in the context of uncertainty, instrument resolution, and the limitations of the available computational resources.","Future work will examine alternative representations of the same experimental system. Geometrical methods may provide a convenient means of organizing information while preserving the distinction between measured quantities and their interpretation. This is a fictional research narrative prepared for a demonstration."];
 const clean=s=>s.normalize("NFKD").replace(/[^\x20-\x7e]/g," ").replace(/\s+/g," ").trim(),esc=s=>s.replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
 const xs=[24,311],ys=[748,392],dy=10;
@@ -290,6 +435,10 @@ const compactLayout=(n,language="en")=>{
 const PAPER=426;
 const unifiedLayout=(n,language="en")=>{
  const base=language==="ja"?jpLayout(n):layout(n);
+ if([22,24,42,44,64,84].includes(n)){
+  const size=language==="ja"?Math.floor(372/n*90)/100:Math.floor(372/n/1.2*100)/100,pitch=language==="ja"?Math.floor(372/n*100)/100:size*1.2,dy=Math.floor(372/n*100)/100;
+  return {...base,chars:language==="ja"?1:2,size,pitch,dy,width:PAPER,height:PAPER,x:Math.round((PAPER-n*pitch)/2*100)/100,y:Math.round(((PAPER+n*dy)/2-dy*.78)*100)/100};
+ }
  const size=n===20?(language==="ja"?15:15.5):n===38?(language==="ja"?9:8.25):n===17?15.5:base.size;
  const pitch=n===20?18.6:n===38?9.9:n===17?18.6:base.pitch||base.chars*size*.6;
  const dy=n===20?18.6:n===38?9.9:n===18?18.5:n===17?19.5:12.6;
@@ -318,6 +467,7 @@ function makeCover(cover){
 function requirements(bytes,classic=false,language="en",split=false,geometry=false){
  const layers=classic?11:Math.ceil((bytes+9)*2/25);
  if(!Number.isInteger(bytes)||bytes<1||bytes>(classic?13:1591))return null;
+ if(geometry==="socket"){const k=socketK(layers),N=socketN(k),outerCells=6*N*N-96-6*k*layers,innerCells=layers*(1600-(classic?4:25)+6),cells=outerCells+innerCells;return {layers,pages:24+layers*(split?4:1),cells,slots:language==="ja"?cells:outerCells*2+innerCells*2,outerCells,innerCells}}
  if(geometry){let outerCells=24*256-96,innerCells=layers*(1296-(classic?4:25))+1,cells=outerCells+innerCells;return {layers,pages:24+layers*(split?4:1),cells,slots:language==="ja"?cells:outerCells*3+innerCells*2,outerCells,innerCells}}
  const outerCells=24*256-6*4;
  let innerCells=0;
@@ -364,10 +514,10 @@ function pdfJapanese(pieces,cover,title,options={}){
 }
 function parsePageJP(runs,pageSize){
  let candidates=[];
- for(let n of (pageSize.width===595&&pageSize.height===842?[18,30]:[18,30,17,20,38])){
+ for(let n of (pageSize.width===595&&pageSize.height===842?[18,30]:[18,30,17,20,38,22,24,42,44,64,84])){
   let l=pageSize.width===595&&pageSize.height===842?jpLayout(n):isUnified(pageSize)?unifiedLayout(n,"ja"):compactLayout(n,"ja"),m=mat(n),seen=new Set();
   if(l.width&&(Math.abs(l.width-pageSize.width)>.01||Math.abs(l.height-pageSize.height)>.01))continue;
-  if((n===20||n===38)&&!isUnified(pageSize))continue;
+  if(([20,38,22,24,42,44,64,84].includes(n))&&!isUnified(pageSize))continue;
   for(let t of runs){if(t.font!=="F5"||t.size!==l.size)continue;
    let xx=(t.x-l.x)/l.pitch,yy=(l.y-t.y)/l.dy,x=Math.round(xx),y=Math.round(yy);
    if(Math.abs(xx-x)>.001||Math.abs(yy-y)>.001||x<0||x>=n||y<0||y>=n)continue;
@@ -380,7 +530,7 @@ function parsePageJP(runs,pageSize){
 }
 
 function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={}){
- if((cover||"").length>500000)fail("表向き本文は50万文字以内にしてください。");
+ if((cover||"").length>1000000)fail("表向き本文は100万文字以内にしてください。");
  if(options.language==="ja")return pdfJapanese(pieces,cover,title,options);
  let custom=clean(cover||""),source=custom||makeCover(""),words=source.trim().split(/\s+/),wordIndex=0,pending="",pages=[],safe=clean(title).slice(0,72)||"RESEARCH NOTES";
  if(custom&&options.strict&&coverCount(custom)<pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length*(m.length===18?3:2),0))fail("英語本文が推奨文字数に達していません。");
@@ -445,10 +595,10 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
 }
 function parsePageV11(s,pageSize){
  let candidates=[];
- for(let n of (pageSize.width===595&&pageSize.height===842?[18,30]:[18,30,17,20,38])){
+ for(let n of (pageSize.width===595&&pageSize.height===842?[18,30]:[18,30,17,20,38,22,24,42,44,64,84])){
   const l=pageSize.width===595&&pageSize.height===842?layout(n):isUnified(pageSize)?unifiedLayout(n):compactLayout(n),m=mat(n),seen=new Set();
   if(l.width&&(Math.abs(l.width-pageSize.width)>.01||Math.abs(l.height-pageSize.height)>.01))continue;
-  if((n===20||n===38)&&!isUnified(pageSize))continue;
+  if(([20,38,22,24,42,44,64,84].includes(n))&&!isUnified(pageSize))continue;
   for(let v of s.matchAll(/BT \/F1 ([\d.]+) Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g)){
    if(+v[1]!==l.size||Math.abs(+v[2]-l.x)>.01)continue;
    let rawY=(l.y- +v[3])/l.dy,y=Math.round(rawY);if(Math.abs(rawY-y)>.001||y<0||y>=n||seen.has(y))fail("PDFの行配置が不正です");
@@ -470,7 +620,7 @@ function textRuns(stream){
  return runs;
 }
 function parseDocument(bytes){
- if(bytes.byteLength>40e6)fail("PDFが大きすぎます");
+ if(bytes.byteLength>60e6)fail("PDFが大きすぎます");
  let s=ascii(bytes),pieces=[],previews=[],page=0;
  if(!s.startsWith("%PDF-"))fail("PDFではありません");
  const sizes=Array.from(s.matchAll(/\/Type \/Page\b[^\r\n]*?\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g),m=>({width:+m[1],height:+m[2]}));
@@ -526,5 +676,5 @@ function contours(m){
  // Outer contour first; then inner holes in reading order.
  return loops.sort((a,b)=>b.length-a.length||a[0][1]-b[0][1]||a[0][0]-b[0][0]);
 }
-return{generate,solve,pdf,parsePDF,parseDocument,contours,rot,rots,crc,utf8,CORPUS,requirements,coverCount}
+return{generate,solve,pdf,parsePDF,parseDocument,contours,rot,rots,crc,utf8,CORPUS,requirements,coverCount,isOuter}
 })();

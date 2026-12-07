@@ -122,3 +122,24 @@ for(const split of [false,true])for(const classic of [false,true])for(const lang
  assert.throws(()=>C.solve(damaged));
 }
 console.log("v2: cube seams, internal chain, exterior reference dependence and legacy regression checks passed.");
+
+for(const classic of [true,false])for(const split of [true,false])for(const language of ["en","ja"]){
+ const payload=classic?"HELLO VIVANT":"外壁の穴と内部の突起";
+ const g=C.generate(payload,"text",classic,split,"socket"),q=C.requirements(g.bytes,classic,language,split,"socket");
+ assert.equal(q.cells,g.pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length,0));
+ const doc=C.parseDocument(C.pdf(g.pieces,"","",{language})),d=C.solve(doc.pieces);
+ assert.equal(d.text,payload);assert.equal(d.mounts.length,g.layers);assert.equal(d.referenceCount,96);
+ assert(d.socket);assert(d.sheets.every((s,i)=>s.mount.column===d.mounts[i].column&&(!i||s.mount.column>d.mounts[i-1].column)));
+ assert.equal(d.faces[0].socketHoles.length,4*g.layers);
+ assert.equal(d.faces[1].socketHoles.length,2*g.layers);
+ assert.throws(()=>C.solve(doc.pieces.filter(m=>!C.isOuter(m))));
+ assert.throws(()=>C.solve(doc.pieces.filter(C.isOuter)));
+ assert.throws(()=>C.solve(doc.pieces.slice(1)));
+ assert.throws(()=>C.solve([...doc.pieces,doc.pieces[0]]));
+ const outer=doc.pieces.filter(C.isOuter),f=d.faces[0],h=f.socketHoles[0],half=d.grid/2,k=(h.x>half?1:0)+(h.y>half?2:0),tile=f.tiles[k];
+ const x=h.x-(k&1)*half,y=h.y-(k>>1)*half,canonical=tile.mat.map(r=>r.slice()),damaged=doc.pieces.slice();
+ assert.equal(canonical[y][x],0);canonical[y][x]=1;
+ damaged[doc.pieces.indexOf(outer[tile.id])]=C.rots(canonical)[(4-tile.rotation)%4];
+ assert.throws(()=>C.solve(damaged));
+}
+console.log("v3: opposite wall sockets and asymmetric tab matching verified.");

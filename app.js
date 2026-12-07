@@ -8,7 +8,7 @@ function showTab(name){for(const b of document.querySelectorAll("[data-tab]"))b.
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
 const fmt=n=>n.toLocaleString("ja-JP");
 function stats(){
- let n=C.utf8($("payload").value).length,c=$("classic").checked,language=$("coverLanguage").value||"en",q=C.requirements(n,c,language,$("splitSheets").checked,true),max=c?13:1591,cover=$("cover").value,count=C.coverCount(cover,language);
+ let n=C.utf8($("payload").value).length,c=$("classic").checked,language=$("coverLanguage").value||"en",q=C.requirements(n,c,language,$("splitSheets").checked,"socket"),max=c?13:1591,cover=$("cover").value,count=C.coverCount(cover,language);
  $("bytes").textContent=n+" B";$("layers").textContent=q?q.layers:"—";$("pages").textContent=q?q.pages:"—";$("count").textContent=n+" / "+max+" UTF-8バイト";
  $("requiredChars").textContent=q?fmt(q.slots)+" 文字":"—";$("actualChars").textContent=fmt(count)+" 文字";
  $("requiredLabel").textContent=language==="ja"?"必要本文文字数（空白除く）":"推奨本文文字数（空白除く）";
@@ -16,7 +16,7 @@ function stats(){
  let short=q&&count<q.slots,custom=cover.trim().length>0,repeat=$("repeatCover").checked;
  $("coverStatus").textContent=!q?"先に有効な格納データを入力してください。":!custom?"未入力の場合は標準の研究文書で自動補完します。":short?"あと "+fmt(q.slots-count)+" 文字"+(language==="en"?"（安全側の目安）":"")+"。"+(repeat?"不足分は繰り返し補完します。":"繰り返しを許可するか、本文を追加してください。"):count===q.slots?"必要文字数を満たしています。":"必要数を満たしています。余った本文は補足ページに掲載します。";
  $("coverStatus").style.color=custom&&short&&!repeat?"#ffb1a7":"";
- $("generate").disabled=!q||Boolean(custom&&short&&!repeat)||cover.length>500000;
+ $("generate").disabled=!q||Boolean(custom&&short&&!repeat)||cover.length>1000000;
 }
 for(const id of ["payload","cover"])$(id).addEventListener("input",stats);
 for(const id of ["classic","repeatCover","splitSheets"])$(id).addEventListener("change",stats);
@@ -26,8 +26,8 @@ function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
 function reset(){stop();progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
 function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);const groups=new Map();for(const m of pieces){let v=previews.get(m);if(!groups.has(v.page))groups.set(v.page,[]);groups.get(v.page).push(m)}pageGroups=[...groups.values()];decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;$("traceReplay").disabled=false;setStage(0);if(auto)play()}
-function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文書の全ページを順番に表示し、該当する本文の外周と穴をなぞって切り出します。符号化された本文だけを抽出し、元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。",solution.geometry?"6面の12辺を相補的な輪郭で照合し、立方体を構成します。蓋は開いたままです。":"6面が立体に移動します。上面は挿入口として開いたままです。",solution.geometry?"内部ピースの接合境界を照合し、蓋から底へ連続する凹凸から順番を決めます。":"分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。",solution.geometry?"立方体の6面の基準空洞と内部空洞の位置の差を読み、データを復元します。":"空洞の座標からデータを復元。ドラッグで回転できます。"][n];
-let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS",solution.geometry?"[ OK ] 12 CUBE EDGES MATCHED":"[ OK ] FRAME ORIENTATION RESOLVED",solution.geometry?"[ OK ] "+solution.chain.links+" PROFILE LINKS / "+solution.sheets.length+" SHEETS":"[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS",(solution.geometry?"[ OK ] 96 SURFACE REFERENCES / "+solution.holes+" INTERIOR VOIDS\n":"")+"[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
+function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文書の全ページを順番に表示し、該当する本文の外周と穴をなぞって切り出します。符号化された本文だけを抽出し、元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。",solution.geometry?"6面の12辺を相補的な輪郭で照合し、立方体を構成します。蓋は開いたままです。":"6面が立体に移動します。上面は挿入口として開いたままです。",solution.socket?"板の左右の突起が前後の外壁の穴に一致する位置を探索し、板を挿入して外壁をはめ込みます。":solution.geometry?"内部ピースの接合境界を照合し、蓋から底へ連続する凹凸から順番を決めます。":"分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。",solution.geometry?"立方体の6面の基準空洞と内部空洞の位置の差を読み、データを復元します。":"空洞の座標からデータを復元。ドラッグで回転できます。"][n];
+let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS",solution.geometry?"[ OK ] 12 CUBE EDGES MATCHED":"[ OK ] FRAME ORIENTATION RESOLVED",solution.socket?"[ OK ] "+solution.mounts.length+" UNIQUE WALL SLOTS / "+solution.sheets.length+" SHEETS / "+(solution.mounts.length*6)+" TAB CELLS":solution.geometry?"[ OK ] "+solution.chain.links+" PROFILE LINKS / "+solution.sheets.length+" SHEETS":"[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS",(solution.geometry?"[ OK ] 96 SURFACE REFERENCES / "+solution.holes+" INTERIOR VOIDS\n":"")+"[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
 const batchSize=4,batchMs=1900,settleMs=850;
 function traceDuration(){return Math.ceil(pageGroups.length/batchSize)*batchMs+settleMs}
@@ -50,13 +50,13 @@ function replayTrace(){
 }
 $("traceReplay").addEventListener("click",replayTrace);
 $("play").addEventListener("click",play);document.querySelectorAll("[data-stage]").forEach(b=>b.addEventListener("click",()=>{stop();if(solution)setStage(+b.dataset.stage)}));
-$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked,$("splitSheets").checked,true);let b=C.pdf(g.pieces,$("cover").value,"",{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
+$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked,$("splitSheets").checked,"socket");let b=C.pdf(g.pieces,$("cover").value,"",{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
 $("download").addEventListener("click",()=>generated&&save(generated,"geocipher-research.pdf"));
-async function selectFile(file){if(!file)return;try{if(file.size>40e6)throw Error("PDFは40 MB以下にしてください");selected=new Uint8Array(await file.arrayBuffer());$("filename").textContent=file.name+" / "+Math.ceil(file.size/1024)+" KB";$("decodeBtn").disabled=false;$("decodeError").textContent=""}catch(e){selected=null;$("decodeBtn").disabled=true;fail("decodeError",e)}}
+async function selectFile(file){if(!file)return;try{if(file.size>60e6)throw Error("PDFは60 MB以下にしてください");selected=new Uint8Array(await file.arrayBuffer());$("filename").textContent=file.name+" / "+Math.ceil(file.size/1024)+" KB";$("decodeBtn").disabled=false;$("decodeError").textContent=""}catch(e){selected=null;$("decodeBtn").disabled=true;fail("decodeError",e)}}
 $("file").addEventListener("change",e=>selectFile(e.target.files[0]));for(const e of ["dragenter","dragover"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.add("drag")});for(const e of ["dragleave","drop"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.remove("drag")});$("drop").addEventListener("drop",e=>selectFile(e.dataTransfer.files[0]));
 $("decodeBtn").addEventListener("click",()=>{try{$("decodeError").textContent="";if(selected)load(selected)}catch(e){fail("decodeError",e)}});
 $("lastBtn").addEventListener("click",()=>{try{if(generated)load(generated)}catch(e){fail("decodeError",e)}});
-function demoPDF(){if(!demo){const g=C.generate("HELLO VIVANT","text",true,true,true);demo=C.pdf(g.pieces,"","THEORETICAL NOTES ON ENERGY SYSTEMS")}return demo}
+function demoPDF(){if(!demo){const g=C.generate("HELLO VIVANT","text",true,true,"socket");demo=C.pdf(g.pieces,"","THEORETICAL NOTES ON ENERGY SYSTEMS")}return demo}
 $("demoDownload").addEventListener("click",()=>{try{save(demoPDF(),"research-notes-01.pdf")}catch(e){fail("demoError",e)}});$("demoRun").addEventListener("click",()=>{try{load(demoPDF())}catch(e){fail("demoError",e)}});
 function renderResult(){let d=solution;$("resultMeta").textContent=(d.geometry?"3D REFERENCE / ":"")+d.type.toUpperCase()+" / "+d.bytes+" B / CRC32 "+d.crc;$("resultText").textContent=d.text;$("output").hidden=true;$("urlLink").hidden=true;$("urlLink").removeAttribute("href");if(d.type==="url"){try{let u=new URL(d.text);if(["https:","http:"].includes(u.protocol)){$("urlLink").href=u.href;$("urlLink").hidden=false}}catch{}}$("runCode").hidden=d.type!=="program"}
 $("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(solution.text);$("copy").textContent="コピー済み";setTimeout(()=>$("copy").textContent="コピー",1000)}catch{ $("copy").textContent="コピー不可（文字を選択）"}});
@@ -106,8 +106,8 @@ function documentText(preview,x,y,sx,sy,alpha=1,bodyOnly=false){
 function draw(){if(!width||!height)return;ctx.clearRect(0,0,width,height);ctx.strokeStyle="#1b3039";ctx.lineWidth=.6;for(let x=0;x<width;x+=25){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,height);ctx.stroke()}for(let y=0;y<height;y+=25){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(width,y);ctx.stroke()}
 if(!solution){ctx.fillStyle="#6f929d";ctx.font="13px monospace";ctx.textAlign="center";ctx.fillText("NO GEOMETRY LOADED",width/2,height/2);return}
 const mix=(a,b,t)=>a+(b-a)*t,clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>{t=clamp(t);return t*t*(3-2*t)};
-const outerPieces=pieces.filter(m=>m.length===18);
-const ordered=[...outerPieces,...pieces.filter(m=>m.length!==18)],orderedIndex=new Map(ordered.map((m,i)=>[m,i]));
+const outerPieces=pieces.filter(m=>C.isOuter(m));
+const ordered=[...outerPieces,...pieces.filter(m=>!C.isOuter(m))],orderedIndex=new Map(ordered.map((m,i)=>[m,i]));
 function gridPos(i,top,h){
  const n=ordered.length,aspect=Math.max(.2,width/Math.max(h,1));
  let cols=Math.min(n,Math.max(1,Math.ceil(Math.sqrt(n*aspect)))),rows=Math.ceil(n/cols);
@@ -177,7 +177,7 @@ if(stage===0){
    let v=previews.get(m),b=v.box;
    let sx=x+b.x*pageScale,sy=y+b.y*pageScale,sw=b.w*pageScale,sh=b.h*pageScale;
    let delay=j*.035,trace=ease((local-.10-delay)/.40),cut=ease((local-.60-delay)/.24);
-   const color=m.length===18?"#a5c8dc":"#8ce9d4";
+   const color=C.isOuter(m)?"#a5c8dc":"#8ce9d4";
    // Remove just the traced text region from the preview when it is cut.
    // Non-carrier text and holes are untouched; the source PDF is not edited.
    if(cut>0){
@@ -196,7 +196,7 @@ if(stage===0){
  for(const m of ordered){
   let target=slot(m),a=active.get(m);
   if(settling||done.has(m)||a?.cut>=1){
-   outline(m,target.x-target.s/2,target.y-target.s/2,target.s,target.s,m.length===18?"#a5c8dc":"#8ce9d4",1,1.05);
+   outline(m,target.x-target.s/2,target.y-target.s/2,target.s,target.s,C.isOuter(m)?"#a5c8dc":"#8ce9d4",1,1.05);
    continue
   }
   if(!a||a.cut<=0)continue;
@@ -222,10 +222,11 @@ if(stage===0){
 if(stage===1){
  for(let i=0;i<6;i++){let f=facePos(i),face=solution.faces[i];
   ctx.strokeStyle="#38515d";ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(f.x-f.s*.08,f.y+f.s*.08);ctx.lineTo(f.x+f.s*.92,f.y+f.s*.08);ctx.lineTo(f.x+f.s*1.08,f.y+f.s*.92);ctx.lineTo(f.x+f.s*.08,f.y+f.s*.92);ctx.closePath();ctx.stroke();ctx.setLineDash([]);
+  const bodySize=face.mat.length===32?32:face.mat.length-2;
   face.tiles.forEach((t,q)=>{
    let start=scattered(t.id),endX=f.x+(q%2+.5)*f.s/2+((q>>1)-.5)*f.s*.08,endY=f.y+f.s/2+((q>>1)-.5)*f.s*.42;
    let p=ease(progress*1.6-i*.075-q*.045),angle=rotationOf(outerPieces[t.id],t.mat)*Math.PI/2;if(angle>Math.PI)angle-=2*Math.PI;
-   rotateGrid(outerPieces[t.id],mix(start.x,endX,p),mix(start.y,endY,p),mix(start.s,f.s*18/32,p),angle*p,colors[i]);
+   rotateGrid(outerPieces[t.id],mix(start.x,endX,p),mix(start.y,endY,p),mix(start.s,f.s*t.mat.length/bodySize,p),angle*p,colors[i]);
   });
   if(progress>.9){ctx.globalAlpha=ease((progress-.9)*10);label("FACE "+String(i+1).padStart(2,"0"),f.x+f.s/2,f.y+f.s+13);ctx.globalAlpha=1}
  }
@@ -233,7 +234,7 @@ if(stage===1){
 }
 // Before insertion, animate the four actual page-derived quarters into
 // their original sheet positions. Registration tabs fade out after alignment.
-const splitSheets=solution.sheets.some(s=>s.parts),joinEnd=splitSheets?(solution.geometry ? .36 : .53):0,chainEnd=solution.geometry ? .68 : joinEnd;
+const splitSheets=solution.sheets.some(s=>s.parts),joinEnd=splitSheets?(solution.geometry ? .36 : .53):0,chainEnd=solution.socket?joinEnd:solution.geometry ? .68 : joinEnd;
 if(stage===3&&splitSheets&&progress<joinEnd){
  const p=clamp(progress/joinEnd),sheets=solution.sheets,n=sheets.length;
  const cols=Math.max(1,Math.ceil(Math.sqrt(n*width/Math.max(1,height-60)))),rows=Math.ceil(n/cols);
@@ -244,8 +245,8 @@ if(stage===3&&splitSheets&&progress<joinEnd){
   let t=ease((p-i/Math.max(1,n-1)*.24)/.76),fade=ease((t-.72)/.28);
   for(const part of sh.parts){
    const start=scattered(orderedIndex.get(part.source)),q=part.q,step=size/sh.mat.length,cellCount=part.source.length;
-   const localX=-size/2+(solution.geometry?((q&1)*18+cellCount/2):((q&1)*15+6.5))*step;
-   const localY=-size/2+(solution.geometry?((q>>1)*18+cellCount/2):((q>>1)*15+6.5))*step;
+   const localX=-size/2+(solution.geometry?((q&1)*(cellCount-2)+cellCount/2):((q&1)*15+6.5))*step;
+   const localY=-size/2+(solution.geometry?((q>>1)*(cellCount-2)+cellCount/2):((q>>1)*15+6.5))*step;
    const endX=cx+localX+localY*.16,endY=cy+localY*.84;
    let angle=part.rotation*Math.PI/2;if(angle>Math.PI)angle-=2*Math.PI;
    ctx.save();ctx.globalAlpha=1-fade;
@@ -257,7 +258,7 @@ if(stage===3&&splitSheets&&progress<joinEnd){
  $("canvasLabel").textContent="INTERNAL SHEETS / FOUR-PIECE ASSEMBLY";
  label("4 PIECES → 1 SHEET  ·  "+n+" SHEETS",width/2,height-12);return
 }
-if(stage===3&&solution.geometry&&progress<chainEnd){
+if(stage===3&&solution.geometry&&!solution.socket&&progress<chainEnd){
  const chainP=clamp((progress-joinEnd)/(chainEnd-joinEnd)),n=solution.sheets.length;
  const k=Math.min(n,Math.floor(chainP*(n+1)));
  const before=k?solution.sheets[k-1]:solution.faces[4],after=k<n?solution.sheets[k]:solution.faces[5];
@@ -293,6 +294,8 @@ const normals=[[0,0,1],[0,0,-1],[-1,0,0],[1,0,0],[0,-1,0],[0,1,0]];
 const add3=(a,b,k)=>a.map((v,i)=>v+b[i]*k);
 const items=[],sheetTotal=solution.sheets.length;
 const opening=stage===4?1-ease(progress*(solution.geometry?4:1.8)):1;
+const socketClosing=solution.socket&&stage>=3?(stage===4?1:ease((insertionProgress-.78)/.22)):0;
+const socketGap=solution.socket?(1-socketClosing)*.23:0;
 // Side and rear faces approach the matching edges from outside the box,
 // rather than moving through the already assembled panels.
 for(let i=0;i<6;i++){
@@ -300,7 +303,7 @@ for(let i=0;i<6;i++){
  const p=stage===2?ease((progress-i*.055)/.725):1;
  const depart=stage===2?(1-p)*.9:0;
  function world(u,v,depth=0){
-  let a=add3(map(u,v),normal,depth+depart);
+  let a=add3(map(u,v),normal,depth+depart+(i<2?socketGap:0));
   if(i===4){a[0]+=opening*2.16;a[1]-=opening*.45;a[2]-=opening*.10}
   return a
  }
@@ -317,10 +320,10 @@ for(let i=0;i<6;i++){
 // The remaining plates wait offscreen, keeping the insertion readable.
 if(stage>=3){
  for(let k=0;k<sheetTotal;k++){
-  const x=-.84+1.68*(k+.5)/sheetTotal,local=stage===3?clamp(insertionProgress*sheetTotal-k):1;
+  const x=solution.socket?solution.sheets[k].mount.x:-.84+1.68*(k+.5)/sheetTotal,local=stage===3?clamp((solution.socket?Math.min(1,insertionProgress/.78):insertionProgress)*sheetTotal-k):1;
   if(local<=0)continue;
   const p=ease(local),lift=(1-p)*2.08;
-  const map=(u,v,depth=0)=>[x+depth,v*.91-lift,u*.91],xy=(u,v,depth=0)=>project(map(u,v,depth));
+  const map=(u,v,depth=0)=>[x+depth, v*(solution.socket?40*solution.gridScale/solution.grid:.91)-lift,u*(solution.socket?1:.91)],xy=(u,v,depth=0)=>project(map(u,v,depth));
   items.push({kind:"sheet",xy,d:project(map(0,0))[2],s:solution.sheets[k],index:k,p,local})
  }
 }
@@ -329,7 +332,7 @@ if(stage>=3){
  // sheet is moving. They are visual guides, not extra encoded geometry.
  const active=items.find(o=>o.kind==="sheet"&&o.p<.999);
  if(active){
-  const x=-.84+1.68*(active.index+.5)/sheetTotal;
+  const x=solution.socket?active.s.mount.x:-.84+1.68*(active.index+.5)/sheetTotal;
   const a=project([x,-1.015,-.92]),b=project([x,-1.015,.92]);
   ctx.save();ctx.strokeStyle="#91edcf";ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.setLineDash([]);
   const A=project([x,-1.8,1.06]),B=project([x,-.95,1.06]);ctx.beginPath();ctx.moveTo(A[0],A[1]);ctx.lineTo(B[0],B[1]);ctx.stroke();
@@ -339,31 +342,62 @@ if(stage>=3){
 items.sort((a,b)=>a.d-b.d);
 for(const it of items){
  if(it.kind==="face"){
-  const f=solution.faces[it.i],step=2/32;
+  const f=solution.faces[it.i],n=f.mat.length===32?32:f.mat.length-2,step=2/n,half=n/2;
   // Near-side faces are translucent so the inserted layers remain visible.
   const opacity=it.facing>.05?(stage===2 ? .23:.075):.28;
   for(let j=0;j<4;j++){
-   const t=f.tiles[j],ox=(j%2)*16-1,oy=(j>>1)*16-1;
+   const t=f.tiles[j],ox=(j%2)*half-1,oy=(j>>1)*half-1;
    const front=(x,y)=>it.xy((ox+x)*step-1,(oy+y)*step-1,.025);
    const back=(x,y)=>it.xy((ox+x)*step-1,(oy+y)*step-1,-.025);
    solidBoard(t.mat,front,back,it.color,opacity);
   }
  }else{
-  const half=it.s.mat.length/2;
-  const front=(x,y)=>it.xy(x/half-1,y/half-1,.012);
-  const back=(x,y)=>it.xy(x/half-1,y/half-1,-.012);
+  const half=solution.socket?20:it.s.mat.length/2,offset=solution.socket?1:0,thickness=solution.socket?1/solution.grid:.012;
+  const front=(x,y)=>it.xy((x-offset)/half-1,(y-offset)/half-1,thickness);
+  const back=(x,y)=>it.xy((x-offset)/half-1,(y-offset)/half-1,-thickness);
   const active=stage===3&&it.p<.999;
   solidBoard(it.s.mat,front,back,active?"#b2ffe6":"#68bcae",active ? .38:Math.max(.035,.17-Math.min(.13,sheetTotal*.004)));
   let glow=stage===4?ease((progress-.24)*1.5):0;
   if(stage===3&&it.local>.86&&it.local<1){glow=(1-it.local)*3}
   for(const [x,y] of it.s.holes){
-   let p=it.xy((x+.5)/half-1,(y+.5)/half-1);
+   let p=it.xy((x+.5-offset)/half-1,(y+.5-offset)/half-1);
    if(glow<=0)continue;ctx.beginPath();ctx.fillStyle="rgba(116,255,216,"+(.15+glow*.7)+")";ctx.arc(p[0],p[1],1.25+glow*.65,0,Math.PI*2);ctx.fill();
    if(glow>.15){ctx.beginPath();ctx.fillStyle="rgba(90,247,205,"+(glow*.14)+")";ctx.arc(p[0],p[1],5,0,Math.PI*2);ctx.fill()}
   }
  }
 }
-if(stage===2){label(progress<.97?"ALIGNING COMPLEMENTARY EDGES":"OPEN FRAME / READY FOR INSERTION",width/2,height-14)}
+if(solution.socket&&stage>=2){
+ // Highlight the real cut-outs on the opposed walls and matching
+ // protrusions on the active plate. Closing the wall moves the holes onto
+ // the tabs; no extra decorative holes are generated.
+ const active=items.find(a=>a.kind==="sheet"&&a.p<.999);
+ const matching=stage===3&&insertionProgress>=.78,showAll=matching||stage===4;
+ const shown=active?[active.index]:showAll?solution.sheets.map((_,i)=>i):[];
+ const shownSet=new Set(shown),grid=solution.grid,half=grid/2;
+ for(const item of items.filter(a=>a.kind==="face"&&a.i<2)){
+  const f=solution.faces[item.i];
+  for(const h of f.socketHoles){
+   const on=shownSet.has(h.sheet),color=on?"#f5c979":"#588c93";
+   const point=(x,y)=>item.xy((x-1)/half-1,(y-1)/half-1,.028);
+   const p=[point(h.x,h.y),point(h.x+1,h.y),point(h.x+1,h.y+h.h),point(h.x,h.y+h.h)];
+   ctx.save();ctx.strokeStyle=color;ctx.lineWidth=on?1.9:.65;ctx.beginPath();p.forEach((a,i)=>i?ctx.lineTo(a[0],a[1]):ctx.moveTo(a[0],a[1]));ctx.closePath();ctx.stroke();ctx.restore()
+  }
+ }
+ for(const it of items.filter(a=>a.kind==="sheet"&&shownSet.has(a.index))){
+  for(const [side,ys] of [[-1,it.s.tabs.left],[1,it.s.tabs.right]])for(const y of ys){
+   const u=side*1.025,v=(y+.5)/20-1,p=it.xy(u,v,0);
+   ctx.save();ctx.fillStyle="#f5c979";ctx.shadowColor="#f5c979";ctx.shadowBlur=5;
+   ctx.beginPath();ctx.arc(p[0],p[1],2,0,Math.PI*2);ctx.fill();ctx.restore()
+  }
+ }
+ if(stage===3&&matching){
+  $("canvasLabel").textContent="WALL SOCKETS / TAB ENGAGEMENT";
+  label(socketClosing<.99?"PRESSING WALLS ONTO TABS":"ALL TABS SEATED",width/2,20)
+ }else if(stage===3&&active){
+  label("MATCHING WALL SOCKET / "+(active.index+1)+" OF "+sheetTotal,width/2,20)
+ }
+}
+if(stage===2){label(progress<.97?"ALIGNING COMPLEMENTARY EDGES":solution.socket?"WALLS OPEN / READY FOR INSERTION":"OPEN FRAME / READY FOR INSERTION",width/2,height-14)}
 if(stage===4&&solution.geometry){
  const pp=clamp((progress-.25)/.65),n=solution.readings.length;
  const i=Math.min(n-1,Math.floor(pp*n)),reading=solution.readings[i];
@@ -372,13 +406,14 @@ if(stage===4&&solution.geometry){
  // Show all exterior reference apertures on the actual assembled faces.
  for(const item of items.filter(a=>a.kind==="face")){
   for(const [x,y] of solution.faces[item.i].referenceHoles){
-   let p=item.xy((x-.5)/16-1,(y-.5)/16-1);
+   const half=solution.socket?solution.grid/2:16;
+   let p=item.xy((x-.5)/half-1,(y-.5)/half-1);
    ctx.fillStyle="rgba(245,192,108,"+(.15+pp*.55)+")";ctx.beginPath();ctx.arc(p[0],p[1],1.35,0,Math.PI*2);ctx.fill();
   }
  }
  if(progress>=.25&&progress<.99&&face&&sheet){
-  const [fx,fy]=solution.faces[reading.face].referenceHoles[reading.referenceIndex],h=sheet.s.mat.length/2,[ix,iy]=sheet.s.holes[holeIndex];
-  const a=face.xy((fx-.5)/16-1,(fy-.5)/16-1),b=sheet.xy((ix+.5)/h-1,(iy+.5)/h-1);
+  const [fx,fy]=solution.faces[reading.face].referenceHoles[reading.referenceIndex],h=solution.socket?20:sheet.s.mat.length/2,[ix,iy]=sheet.s.holes[holeIndex],faceHalf=solution.socket?solution.grid/2:16,offset=solution.socket?1:0;
+  const a=face.xy((fx-.5)/faceHalf-1,(fy-.5)/faceHalf-1),b=sheet.xy((ix+.5-offset)/h-1,(iy+.5-offset)/h-1);
   ctx.save();ctx.strokeStyle="#f3c578";ctx.lineWidth=1.4;ctx.setLineDash([4,3]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.setLineDash([]);
   for(const p of [a,b]){ctx.beginPath();ctx.arc(p[0],p[1],4,0,Math.PI*2);ctx.stroke()}ctx.restore();
   const axis=["+Z","-Z","-X","+X","-Y","+Y"][reading.face],cell=Math.min(9,(width-36)/18),w=4*cell;
