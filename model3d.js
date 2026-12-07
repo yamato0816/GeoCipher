@@ -22,7 +22,7 @@ const norm=a=>{let l=Math.hypot(...a)||1;return a.map(v=>v/l)};
 function view(eye,target){let z=norm(sub(eye,target)),x=norm(cross([0,1,0],z)),y=cross(z,x);return[x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,eye),-dot(y,eye),-dot(z,eye),1]}
 function projection(fov,aspect,near,far){let f=1/Math.tan(fov/2);return[f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0]}
 const colors=[[.34,.64,.79],[.35,.72,.65],[.78,.65,.41],[.61,.52,.78],[.40,.68,.72],[.72,.48,.48]];
-const teal=[.33,.79,.68],gold=[1,.73,.33];
+const teal=[.33,.79,.68],gold=[1,.73,.33],ring=[[1,1,1],[1,0,1],[1,1,1]];
 // Greedy rectangles cover only filled cells. Every exposed boundary
 // segment gets a side wall, including the walls of all internal apertures.
 // Position/normal vertices use cell units, local thickness is 1.
@@ -60,7 +60,7 @@ const faceNames=["front","back","left","right","lid","base"];
 const axes=[2,3,4,5,1,0];
 const gallery=i=>[(i%3-1)*2.55,(Math.floor(i/3)-.5)*2.55,0];
 function sheetMetrics(d,sh){
- if(d.socket)return {sx:1/20,sy:2*d.gridScale/d.grid,ox:-1-1/20,oy:-42*d.gridScale/d.grid,thickness:1.6/d.grid};
+ if(d.socket){const wallHalf=Math.min(.048,3.2/d.grid)/2,sx=(1-wallHalf)/20;return {sx,sy:2*d.gridScale/d.grid,ox:-21*sx,oy:-42*d.gridScale/d.grid,thickness:1.6/d.grid}}
  let n=sh.mat.length;return {sx:1.82/n,sy:1.82/n,ox:-.91,oy:-.91,thickness:Math.min(.026,1.3/d.sheets.length)}
 }
 function scene(d,stage,progress,options={}){
@@ -68,11 +68,12 @@ function scene(d,stage,progress,options={}){
  const joinEnd=split?.32:0,insert=stage===3?clamp((progress-joinEnd)/(1-joinEnd)):stage===4?1:0;
  const close=d.socket?(stage===4?1:stage===3?ease((insert-.76)/.24):0):1;
  const lidOpen=stage===4?1-ease(progress*3):1;
- const readP=clamp((progress-.34)/.64),readingIndex=Math.min(d.holes-1,Math.floor(readP*d.holes));
+ const readP=clamp((progress-.34)/.64),innerP=d.direct?clamp((progress-.53)/.46):readP,readingIndex=Math.min(d.holes-1,Math.floor(innerP*d.holes));
  const exteriorPhase=stage===4&&d.direct&&progress>=.34&&progress<.53;
  const extIndex=Math.min(11,Math.floor(clamp((progress-.34)/.19)*12));
  const activeFace=exteriorPhase?axes[Math.floor(extIndex/2)]:null;
- const scanIndex=stage===4&&!exteriorPhase&&progress>=.34&&progress<.99?Math.min(n-1,Math.floor((d.direct?clamp((progress-.53)/.46):readP)*n)):null;
+ const scanIndex=stage===4&&!exteriorPhase&&progress>=.34&&progress<.99?Math.min(n-1,Math.floor(readingIndex/d.sheets[0].holes.length)):null;
+ const scanHole=readingIndex%d.sheets[0].holes.length;
  const add=(m,model,color,alpha,name)=>out.push({m,model:mul(mirror,model),color,alpha,name});
  function face(i,parent,spread=0,p=1,alpha=1){
   const f=d.faces[i],h=f.tiles[0].mat.length-2,size=h*2,step=2/size;
@@ -83,6 +84,7 @@ function scene(d,stage,progress,options={}){
    const v=mul(parent,pose([cx+((q&1)?1:-1)*spread,cy+((q>>1)?1:-1)*spread,-spread*.2],0,0,angle));
    add(m,local(v,-w*step/2,-w*step/2,0,step,step,thick),activeFace===i?gold:colors[i],alpha,faceNames[i]+"_piece_"+(q+1))
   }
+  if(activeFace===i&&f.dataHoles?.length){const h=f.dataHoles[extIndex%2];add(ring,local(parent,-1+(h.x-2)*step,-1+(h.y-2)*step,thick/2+.003,step,step,.006),gold,1,"scan_marker")}
  }
  if(stage===1){
   for(let i=0;i<6;i++){let p=ease((progress-i*.035)/.8);face(i,pose(gallery(i)),.34*(1-p),p,1)}
@@ -126,7 +128,8 @@ function scene(d,stage,progress,options={}){
    const sh=d.sheets[k],m=sheetMetrics(d,sh),x=d.socket?sh.mount.x:-.84+1.68*(k+.5)/n;
    const lift=(1-ease(p))*2.25,par=pose([x,-lift,0],0,-Math.PI/2);
    const selected=p<.999||k===scanIndex;
-   add(sh.mat,local(par,m.ox,m.oy,0,m.sx,m.sy,m.thickness),selected?gold:teal,options.opaque?1:selected?.95:.83,"sheet_"+String(k+1).padStart(3,"0"))
+   add(sh.mat,local(par,m.ox,m.oy,0,m.sx,m.sy,m.thickness),selected?gold:teal,options.opaque?1:selected?.95:.83,"sheet_"+String(k+1).padStart(3,"0"));
+   if(k===scanIndex){const [hx,hy]=sh.holes[scanHole];add(ring,local(par,m.ox+(hx-1)*m.sx,m.oy+(hy-1)*m.sy,m.thickness/2+.003,m.sx,m.sy,.006),gold,1,"scan_marker")}
   }
  }
  let label=stage===2?"3D / CUBE FRAME":stage===3?"3D / SHEET INSERTION":"3D / ASSEMBLED MODEL";
@@ -136,8 +139,8 @@ function scene(d,stage,progress,options={}){
  if(stage===4){
   if(progress<.34){label="3D / CLOSING FRAME";detail="ALL "+n+" SHEETS POSITIONED"}
   else if(progress<.99){
-   if(exteriorPhase){label="3D / DIRECT SURFACE READ";detail="SURFACE DATA "+(extIndex+1)+" / 12"}
-   else if(d.direct){label="3D / DIRECT HOLE READ";detail="SHEET "+((scanIndex??0)+1)+" / "+n+" · ABSOLUTE CELL POSITIONS"}
+   if(exteriorPhase){label="3D / DIRECT SURFACE READ";detail="SURFACE DATA "+(extIndex+1)+" / 12 · HEX "+d.faces[activeFace].dataHoles[extIndex%2].value.toString(16).toUpperCase()}
+   else if(d.direct){label="3D / DIRECT HOLE READ";detail="SHEET "+((scanIndex??0)+1)+" / "+n+" · HEX "+d.sheets[scanIndex??0].values[scanHole].toString(16).toUpperCase()}
    else{label=geometry?"3D / LEGACY OFFSET READ":"3D / HOLE READ";detail=d.holes+" DATA HOLES"}
   }else{label="3D / GEOMETRY DECODED";detail=(d.direct?d.outerDataCount+" OUTER + ":"")+d.holes+" INTERIOR HOLES · CRC VERIFIED"}
  }
