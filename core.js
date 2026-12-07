@@ -25,6 +25,12 @@ const xs=[24,311],ys=[748,392],dy=10;
 // v1.1: one piece per page, with a consistent editorial layout.
 // The body is the only carrier. Header/footer are not consulted by the decoder.
 const layout=n=>n===18?{x:111.2,y:667,dy:21,size:11.5,chars:3}:{x:108.5,y:710,dy:17,size:10.5,chars:2};
+// v1.5: only carrier text, on paper fitted to its logical text block.
+const compactLayout=(n,language="en")=>{
+ const base=language==="ja"?jpLayout(n):layout(n),pitch=base.pitch||base.chars*base.size*.6,dy=n===18?18.5:14.5,margin=24;
+ const width=Math.round((n*pitch+2*margin)*100)/100,height=n*dy+2*margin;
+ return {...base,x:margin,y:Math.round((height-margin-dy*.78)*100)/100,dy,pitch,width,height};
+};
 const headings=["Research context","Model assumptions","Analytical framework","Boundary conditions","Experimental design","Observational methods","Parameter sensitivity","Interpretation","Validation and limitations","Further investigation"];
 function makeCover(cover){
  let src=clean(cover||"");
@@ -58,45 +64,40 @@ const jpDefault="本報告書では、境界条件の変化が複合系の挙動
 function pdfJapanese(pieces,cover,title,options={}){
  let input=jpChars(cover||""),source=input.length?input:jpChars(jpDefault),at=0;
  if(source.some(c=>c.length!==1||/[\u0000-\u001f\u007f-\u009f\u0300-\u036f\ufe00-\ufe0f]/.test(c)))fail("日本語本文は一般的な漢字・かな・記号に対応します。絵文字や特殊な結合文字は除いてください。");
- let safe=Array.from((title||"研究報告書").normalize("NFC")).filter(c=>c.length===1&&!/[\u0000-\u001f]/.test(c)).slice(0,28).join("")||"研究報告書";
+ 
  let needed=pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length,0);
  if(input.length&&input.length<needed&&options.strict)fail("本文が不足しています。あと "+(needed-input.length)+" 文字必要です。");
  const hex=t=>Array.from(t,c=>c.charCodeAt(0).toString(16).padStart(4,"0")).join("");
  const tx=(z,x,y,t)=>"BT /F5 "+z+" Tf 1 0 0 1 "+x.toFixed(2)+" "+y.toFixed(2)+" Tm <"+hex(t)+"> Tj ET\n";
  // Fixed character positions: no reliance on proportional font advances.
  const line=(z,x,y,t,pitch)=>Array.from(t,(c,i)=>tx(z,x+i*pitch,y,c)).join("");
- const rule=(x,y,u)=>"0.72 0.75 0.77 RG 0.5 w "+x+" "+y+" m "+u+" "+y+" l S\n";
- const heads=["研究背景","理論的枠組み","解析条件","実験計画","観測方法","結果の解釈","検証と限界","今後の課題"];
  const pages=[];
- function header(i,heading){return "0.15 0.20 0.24 rg\n"+line(9,72,794,"研究資料　／　研究報告書",9)+rule(72,781,523)+line(16,72,751,safe,16)+line(12,72,728,heading,12)+"0.12 0.12 0.12 rg\n"}
- function footer(i,total){return rule(72,70,523)+line(8,72,54,"研究資料　（架空の文書）",8)+line(8,470,54,String(i+1)+" / "+total,8)}
- // Excess original text remains as ordinary appendix pages.
- const extra=input.slice(needed),extraCapacity=40*33,total=pieces.length+Math.ceil(extra.length/extraCapacity);
- for(let i=0;i<pieces.length;i++){
-  let m=pieces[i],l=jpLayout(m.length),body=header(i,heads[i%heads.length]);
+ // Retain surplus original text on plain, non-carrier continuation pages.
+ const extra=input.slice(needed),extraCapacity=40*33;
+ for(const m of pieces){
+  let l=compactLayout(m.length,"ja"),body="";
   for(let y=0;y<m.length;y++)for(let x=0;x<m.length;x++)if(m[y][x])body+=tx(l.size,l.x+x*l.pitch,l.y-y*l.dy,source[at++%source.length]);
-  if(m.length===18)body+=rule(111,270,484)+line(12,111,251,"解釈に関する留意事項",12)+line(11,111,225,"観測結果は設定した条件の範囲内で評価する。",11)+line(11,111,209,"異なる条件への適用には追加の検証が必要である。",11);
-  else body+=line(10,109,160,"観測結果はモデルの制約を考慮して評価する。",10);
-  pages.push(body+footer(i,total))
+  pages.push({body,width:l.width,height:l.height});
  }
  for(let i=0;i<extra.length;i+=extraCapacity){
-  let chunk=extra.slice(i,i+extraCapacity),body=header(pages.length,"補足資料");
-  for(let y=0;y<33;y++){let row=chunk.slice(y*40,(y+1)*40).join("");if(row)body+=line(10,85,690-y*17,row,10.5)}
-  pages.push(body+footer(pages.length,total))
+  let chunk=extra.slice(i,i+extraCapacity),rows=Math.ceil(chunk.length/40),height=48+rows*15,body="";
+  for(let y=0;y<rows;y++){let row=chunk.slice(y*40,(y+1)*40).join("");body+=line(10,24,height-36-y*15,row,10.5)}
+  pages.push({body,width:48+40*10.5,height});
  }
  let o=[null,"<< /Type /Catalog /Pages 2 0 R >>","",
  "<< /Type /Font /Subtype /Type0 /BaseFont /HeiseiMin-W3 /Encoding /UniJIS-UTF16-H /DescendantFonts [4 0 R] >>",
  "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /HeiseiMin-W3 /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 6 >> /FontDescriptor 5 0 R /DW 1000 >>",
  "<< /Type /FontDescriptor /FontName /HeiseiMin-W3 /Flags 6 /FontBBox [-123 -257 1001 910] /ItalicAngle 0 /Ascent 880 /Descent -120 /CapHeight 700 /StemV 80 >>"],ids=[];
- for(let p of pages){let i=o.length;ids.push(i);o.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F5 3 0 R >> >> /Contents "+(i+1)+" 0 R >>","<< /Length "+p.length+" >>\nstream\n"+p+"endstream")}
+ for(let p of pages){let i=o.length;ids.push(i);o.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+p.width+" "+p.height+"] /Resources << /Font << /F5 3 0 R >> >> /Contents "+(i+1)+" 0 R >>","<< /Length "+p.body.length+" >>\nstream\n"+p.body+"endstream")}
  o[2]="<< /Type /Pages /Count "+ids.length+" /Kids ["+ids.map(i=>i+" 0 R").join(" ")+"] >>";
  let out="%PDF-1.4\n",offset=[0];for(let i=1;i<o.length;i++){offset.push(out.length);out+=i+" 0 obj\n"+o[i]+"\nendobj\n"}let xref=out.length;
  out+="xref\n0 "+o.length+"\n0000000000 65535 f \n"+offset.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+o.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";return utf8(out)
 }
-function parsePageJP(runs){
+function parsePageJP(runs,pageSize){
  let candidates=[];
  for(let n of [18,30]){
-  let l=jpLayout(n),m=mat(n),seen=new Set();
+  let l=pageSize.width===595&&pageSize.height===842?jpLayout(n):compactLayout(n,"ja"),m=mat(n),seen=new Set();
+  if(l.width&&(Math.abs(l.width-pageSize.width)>.01||Math.abs(l.height-pageSize.height)>.01))continue;
   for(let t of runs){if(t.font!=="F5"||t.size!==l.size)continue;
    let xx=(t.x-l.x)/l.pitch,yy=(l.y-t.y)/l.dy,x=Math.round(xx),y=Math.round(yy);
    if(Math.abs(xx-x)>.001||Math.abs(yy-y)>.001||x<0||x>=n||y<0||y>=n)continue;
@@ -143,24 +144,10 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
   return out
  }
  const tx=(font,z,x,y,s)=>"BT /"+font+" "+z+" Tf 1 0 0 1 "+x.toFixed(2)+" "+y.toFixed(2)+" Tm ("+esc(s)+") Tj ET\n";
- const rule=(x1,y,x2)=>"0.72 0.75 0.77 RG 0.5 w "+x1+" "+y+" m "+x2+" "+y+" l S\n";
- for(let i=0;i<pieces.length;i++){
-  let m=pieces[i],l=layout(m.length),chapter=headings[i%headings.length];
-  let s="0.15 0.20 0.24 rg\n"+tx("F3",9,72,794,"RESEARCH NOTES  /  WORKING PAPER")+tx("F3",9,478,794,String(i+1).padStart(3,"0"))+rule(72,781,523);
-  s+=tx("F2",17,72,751,safe.length>55?safe.slice(0,52)+"...":safe);
-  s+=tx("F4",12,72,728,chapter)+"0.12 0.12 0.12 rg\n";
-  if(m.length===18)s+=tx("F4",10,72,700,"This section records the assumptions and observations relevant to the analysis.");
-  for(let y=0;y<m.length;y++)s+=tx("F1",l.size,l.x,l.y-y*l.dy,line(m[y],l.chars));
-  // Editorial context outside the fixed carrier area.
-  if(m.length===18){
-   s+=rule(111,270,484)+tx("F2",12,111,251,"Notes on interpretation");
-   const note=["The observations recorded in this section are intended to support a","comparison of alternative models. Each result should be interpreted","within the assumptions and limitations of the analytical framework.","Independent validation is necessary before applying these conclusions","to a different system or a different set of boundary conditions."];
-   note.forEach((text,j)=>s+=tx("F4",11,111,231-j*16,text));
-  }else{
-   s+=tx("F4",10,109,160,"The reported observations are subject to the limitations of the model.");
-  }
-  s+=rule(72,70,523)+"0.32 0.37 0.40 rg\n"+tx("F3",8,72,54,"Fictional research document | For demonstration only")+tx("F3",8,475,54,(i+1)+" / "+pieces.length);
-  pages.push(s);
+ for(const m of pieces){
+  let l=compactLayout(m.length),body="";
+  for(let y=0;y<m.length;y++)body+=tx("F1",l.size,l.x,l.y-y*l.dy,line(m[y],l.chars));
+  pages.push({body,width:l.width,height:l.height});
  }
  // If the custom source has not wrapped, preserve the unconsumed text
  // in ordinary appendix pages. These use F4 and do not encode a piece.
@@ -174,28 +161,30 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
     if(row&&row.length+word.length+1>76){lines.push(row);row=word}else row+=(row?" ":"")+word;
    }if(row)lines.push(row);
    for(let i=0;i<lines.length;i+=36){
-    let body="0.15 0.20 0.24 rg\n"+tx("F3",9,72,794,"RESEARCH NOTES  /  WORKING PAPER")+rule(72,781,523)+tx("F2",17,72,751,safe.length>55?safe.slice(0,52)+"...":safe)+tx("F4",12,72,728,"Supplementary notes");
-    lines.slice(i,i+36).forEach((line,j)=>body+=tx("F4",10,72,700-j*17,line));
-    pages.push(body+rule(72,70,523)+tx("F3",8,72,54,"Supplementary material | No encoded region")+tx("F3",8,475,54,String(pages.length+1)));
+    let chunk=lines.slice(i,i+36),height=48+chunk.length*14,body="";
+    chunk.forEach((text,j)=>body+=tx("F4",10,24,height-35-j*14,text));
+    pages.push({body,width:468,height});
+
    }
   }
  }
  let o=[null,"<< /Type /Catalog /Pages 2 0 R >>","","<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>","<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>","<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>"],ids=[];
- for(let s of pages){let i=o.length;ids.push(i);o.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents "+(i+1)+" 0 R >>","<< /Length "+s.length+" >>\nstream\n"+s+"endstream")}
+ for(let p of pages){let i=o.length;ids.push(i);o.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+p.width+" "+p.height+"] /Resources << /Font << /F1 3 0 R /F4 6 0 R >> >> /Contents "+(i+1)+" 0 R >>","<< /Length "+p.body.length+" >>\nstream\n"+p.body+"endstream")}
  o[2]="<< /Type /Pages /Count "+ids.length+" /Kids ["+ids.map(i=>i+" 0 R").join(" ")+"] >>";
  let out="%PDF-1.4\n",offset=[0];for(let i=1;i<o.length;i++){offset.push(out.length);out+=i+" 0 obj\n"+o[i]+"\nendobj\n"}let xref=out.length;out+="xref\n0 "+o.length+"\n0000000000 65535 f \n"+offset.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+o.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";return utf8(out)
 }
-function parsePageV11(s){
+function parsePageV11(s,pageSize){
  let candidates=[];
  for(let n of [18,30]){
-  const l=layout(n),m=mat(n),seen=new Set();
+  const l=pageSize.width===595&&pageSize.height===842?layout(n):compactLayout(n),m=mat(n),seen=new Set();
+  if(l.width&&(Math.abs(l.width-pageSize.width)>.01||Math.abs(l.height-pageSize.height)>.01))continue;
   for(let v of s.matchAll(/BT \/F1 ([\d.]+) Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g)){
    if(+v[1]!==l.size||Math.abs(+v[2]-l.x)>.01)continue;
-   let y=(l.y- +v[3])/l.dy;if(!Number.isInteger(y)||y<0||y>=n||seen.has(y))fail("PDFの行配置が不正です");
+   let rawY=(l.y- +v[3])/l.dy,y=Math.round(rawY);if(Math.abs(rawY-y)>.001||y<0||y>=n||seen.has(y))fail("PDFの行配置が不正です");
    let t=v[4].replace(/\\([\\()])/g,"$1");if(t.length!==n*l.chars)fail("PDFの行幅が不正です");
    seen.add(y);for(let x=0;x<n;x++)m[y][x]=t.slice(x*l.chars,(x+1)*l.chars).trim()?1:0;
   }
-  if(seen.size){if(seen.size!==n)fail("PDFの行が不足しています");candidates.push(m)}
+  if(seen.size){if(seen.size!==n)fail("PDFの行が不足しています");candidates.push({m,l})}
  }
  if(candidates.length>1)fail("1ページに複数のピースがあります");
  return candidates[0]||null;
@@ -213,15 +202,16 @@ function parseDocument(bytes){
  if(bytes.byteLength>15e6)fail("PDFが大きすぎます");
  let s=ascii(bytes),pieces=[],previews=[],page=0;
  if(!s.startsWith("%PDF-"))fail("PDFではありません");
- function add(m,runs,l,rules){
+ const sizes=Array.from(s.matchAll(/\/Type \/Page\b[^\r\n]*?\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g),m=>({width:+m[1],height:+m[2]}));
+ function add(m,runs,l,rules,pageSize){
   pieces.push(m);
-  previews.push({page,runs,rules,carrierFont:l.font||"F1",box:{x:l.x,y:842-l.y-l.dy*.68,w:m.length*(l.pitch||l.chars*l.size*.6),h:m.length*l.dy}});
+  previews.push({page,runs,rules,pageWidth:pageSize.width,pageHeight:pageSize.height,carrierFont:l.font||"F1",box:{x:l.x,y:pageSize.height-l.y-l.dy*(l.width ? .78 : .68),w:m.length*(l.pitch||l.chars*l.size*.6),h:m.length*l.dy}});
  }
  for(let p of s.matchAll(/(?:^|\n)stream\r?\n([\s\S]*?)\r?\nendstream/g)){
-  page++;let runs=textRuns(p[1]),single=parsePageV11(p[1]);
-  let rules=Array.from(p[1].matchAll(/([\d.]+) ([\d.]+) m ([\d.]+) ([\d.]+) l S/g),r=>({x1:+r[1],y1:842- +r[2],x2:+r[3],y2:842- +r[4]}));
-  if(single){add(single,runs,layout(single.length),rules);continue}
-  let japanese=parsePageJP(runs);if(japanese){add(japanese.m,runs,japanese.l,rules);continue}
+  page++;let pageSize=sizes[page-1]||{width:595,height:842},runs=textRuns(p[1]),single=parsePageV11(p[1],pageSize);
+  let rules=Array.from(p[1].matchAll(/([\d.]+) ([\d.]+) m ([\d.]+) ([\d.]+) l S/g),r=>({x1:+r[1],y1:pageSize.height- +r[2],x2:+r[3],y2:pageSize.height- +r[4]}));
+  if(single){add(single.m,runs,single.l,rules,pageSize);continue}
+  let japanese=parsePageJP(runs,pageSize);if(japanese){add(japanese.m,runs,japanese.l,rules,pageSize);continue}
   let grids=Array.from({length:4},()=>mat(30));
   for(let t of runs){
    if(t.font!=="F1"||t.size!==7)continue;
@@ -234,7 +224,7 @@ function parseDocument(bytes){
   for(let j=0;j<grids.length;j++){
    let m=grids[j];if(!m.some(r=>r.some(Boolean)))continue;
    let big=m.some((r,y)=>r.some((v,x)=>v&&(x>=18||y>=18)));
-   add(big?m:m.slice(0,18).map(r=>r.slice(0,18)),runs,{x:xs[j%2],y:ys[j>>1],dy,size:7,chars:2},rules);
+   add(big?m:m.slice(0,18).map(r=>r.slice(0,18)),runs,{x:xs[j%2],y:ys[j>>1],dy,size:7,chars:2},rules,pageSize);
   }
  }
  if(pieces.length<25||pieces.length>152)fail("GeoCipher v1の文字配置が見つかりません");
