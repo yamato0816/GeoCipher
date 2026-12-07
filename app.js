@@ -6,8 +6,25 @@ const canvas=$("canvas"),ctx=canvas.getContext("2d"),stageNames=["DOCUMENT / CON
 const colors=["#507b9d","#679a87","#b99b68","#9480ac","#6b99a0","#a77979"];
 function showTab(name){for(const b of document.querySelectorAll("[data-tab]"))b.setAttribute("aria-selected",String(b.dataset.tab===name));for(const n of ["encode","decode","challenge"])$(n).hidden=n!==name}
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
-function stats(){let n=C.utf8($("payload").value).length,c=$("classic").checked,l=c?11:Math.ceil((n+9)*2/25),max=c?13:1591;$("bytes").textContent=n+" B";$("layers").textContent=l;$("pages").textContent=24+l;$("count").textContent=n+" / "+max+" UTF-8バイト";$("generate").disabled=n===0||n>max}
-$("payload").addEventListener("input",stats);$("classic").addEventListener("change",stats);stats();
+const fmt=n=>n.toLocaleString("ja-JP");
+function stats(){
+ let n=C.utf8($("payload").value).length,c=$("classic").checked,language=$("coverLanguage").value||"en",q=C.requirements(n,c,language),max=c?13:1591,cover=$("cover").value,count=C.coverCount(cover,language);
+ $("bytes").textContent=n+" B";$("layers").textContent=q?q.layers:"—";$("pages").textContent=q?q.pages:"—";$("count").textContent=n+" / "+max+" UTF-8バイト";
+ $("requiredChars").textContent=q?fmt(q.slots)+" 文字":"—";$("actualChars").textContent=fmt(count)+" 文字";
+ $("requiredLabel").textContent=language==="ja"?"必要本文文字数（空白除く）":"推奨本文文字数（空白除く）";
+ $("coverProgress").value=q?Math.min(100,count/q.slots*100):0;
+ let short=q&&count<q.slots,custom=cover.trim().length>0,repeat=$("repeatCover").checked;
+ $("coverStatus").textContent=!q?"先に有効な格納データを入力してください。":!custom?"未入力の場合は標準の研究文書で自動補完します。":short?"あと "+fmt(q.slots-count)+" 文字"+(language==="en"?"（安全側の目安）":"")+"。"+(repeat?"不足分は繰り返し補完します。":"繰り返しを許可するか、本文を追加してください。"):count===q.slots?"必要文字数を満たしています。":"必要数を満たしています。余った本文は補足ページに掲載します。";
+ $("coverStatus").style.color=custom&&short&&!repeat?"#ffb1a7":"";
+ $("generate").disabled=!q||Boolean(custom&&short&&!repeat)||cover.length>250000;
+}
+for(const id of ["payload","cover"])$(id).addEventListener("input",stats);
+for(const id of ["classic","repeatCover"])$(id).addEventListener("change",stats);
+$("coverLanguage").addEventListener("change",()=>{
+ if($("coverLanguage").value==="ja"&&$("docTitle").value==="GEOMETRIC SYSTEMS / RESEARCH NOTES")$("docTitle").value="エネルギー輸送と複合系の研究報告書";
+ else if($("coverLanguage").value==="en"&&$("docTitle").value==="エネルギー輸送と複合系の研究報告書")$("docTitle").value="GEOMETRIC SYSTEMS / RESEARCH NOTES";
+ stats()
+});stats();
 function save(bytes,name,type="application/pdf"){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
@@ -37,7 +54,7 @@ function replayTrace(){
 }
 $("traceReplay").addEventListener("click",replayTrace);
 $("play").addEventListener("click",play);document.querySelectorAll("[data-stage]").forEach(b=>b.addEventListener("click",()=>{stop();if(solution)setStage(+b.dataset.stage)}));
-$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked);let b=C.pdf(g.pieces,$("cover").value,$("docTitle").value);load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
+$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked);let b=C.pdf(g.pieces,$("cover").value,$("docTitle").value,{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
 $("download").addEventListener("click",()=>generated&&save(generated,"geocipher-research.pdf"));
 async function selectFile(file){if(!file)return;try{if(file.size>15e6)throw Error("PDFは15 MB以下にしてください");selected=new Uint8Array(await file.arrayBuffer());$("filename").textContent=file.name+" / "+Math.ceil(file.size/1024)+" KB";$("decodeBtn").disabled=false;$("decodeError").textContent=""}catch(e){selected=null;$("decodeBtn").disabled=true;fail("decodeError",e)}}
 $("file").addEventListener("change",e=>selectFile(e.target.files[0]));for(const e of ["dragenter","dragover"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.add("drag")});for(const e of ["dragleave","drop"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.remove("drag")});$("drop").addEventListener("drop",e=>selectFile(e.dataTransfer.files[0]));
@@ -80,7 +97,7 @@ function documentText(preview,x,y,sx,sy,alpha=1,bodyOnly=false){
  if(!bodyOnly){ctx.strokeStyle="#b7bdc0";ctx.lineWidth=.5;for(const line of preview.rules||[]){ctx.beginPath();ctx.moveTo(line.x1,line.y1);ctx.lineTo(line.x2,line.y2);ctx.stroke()}}
  ctx.fillStyle=bodyOnly?"#a8bfc6":"#202b32";ctx.textAlign="left";ctx.textBaseline="alphabetic";
  for(const t of preview.runs){
-  if(bodyOnly&&(t.font!=="F1"||Math.abs(t.x-preview.box.x)>.1||842-t.y<preview.box.y||842-t.y>preview.box.y+preview.box.h))continue;
+  if(bodyOnly&&(t.font!==preview.carrierFont||t.x<preview.box.x-.1||t.x>=preview.box.x+preview.box.w||842-t.y<preview.box.y||842-t.y>preview.box.y+preview.box.h))continue;
   const face=t.font==="F1"?"'Courier New', monospace":t.font==="F3"?"Arial, sans-serif":"Georgia, serif";
   ctx.font=(t.font==="F2"?"bold ":"")+t.size+"px "+face;
   if(t.font==="F1"){
