@@ -157,7 +157,7 @@ function scene(d,stage,progress,options={}){
    if(p>=.999)placed++;else active=k;
    const sh=d.sheets[k],x=d.socket?sh.mount.x:-.84+1.68*(k+.5)/n;
    const lift=(1-ease(p))*1.25,par=pose([x,-lift,0],0,-Math.PI/2);
-   board(sh,k,par,options.opaque?1:.94,p<.999||k===scanIndex)
+   board(sh,k,par,options.opaque?1:p<.999?.88:.40,p<.999||k===scanIndex)
   }
  }
  let label=stage===3?"3D / SHEET INSERTION":"3D / ASSEMBLED MODEL",detail="内部板 "+placed+" / "+n+" 枚";
@@ -173,6 +173,55 @@ function scene(d,stage,progress,options={}){
  }
  return finish("cube",label,detail,placed,active)
 }
+// Screen-aligned orthographic 3D scene. At t=0 the front of every mesh
+// occupies exactly its extracted PDF rectangle (no rearrangement).
+function pageScene(d,source,progress,aspect){
+ const out=[],outer=source.filter(o=>globalThis.GeoCipher.isOuter(o.m)),inner=source.filter(o=>!globalThis.GeoCipher.isOuter(o.m));
+ const targets=new Map(),used=new Set(),C=globalThis.GeoCipher;
+ const find=(t,list)=>{
+  let o=list.find(o=>o.m===t.source&&!used.has(o));
+  if(!o&&Number.isInteger(t.id)&&list===outer)o=outer[t.id];
+  if(!o)o=list.find(o=>!used.has(o)&&o.m.length===t.mat.length&&C.rots(o.m).some(m=>m.every((r,y)=>r.every((v,x)=>v===t.mat[y][x]))));
+  if(!o||used.has(o))throw Error("3Dピースの元ページを特定できません");
+  used.add(o);return o
+ };
+ const turn=(m,target)=>C.rots(m).findIndex(a=>a.every((r,y)=>r.every((v,x)=>v===target[y][x])));
+ const lift=ease(progress/.23),sort=ease((progress-.25)/.30),join=clamp((progress-.55)/.40);
+ const cols=aspect/.71<1.05?2:3,rows=6/cols,faceSlot=Math.min((2*aspect-.10)/cols,1.19/rows),faceSize=faceSlot*.79;
+ for(let i=0;i<6;i++){
+  const f=d.faces[i],h=f.tiles[0].mat.length-2,step=faceSize/(2*h),cx=(i%cols-(cols-1)/2)*faceSlot,cy=-.27+(Math.floor(i/cols)-(rows-1)/2)*faceSlot;
+  const gap=faceSlot*.055*(1-ease(clamp(join*7-i)));
+  f.tiles.forEach((t,q)=>{
+   const o=find(t,outer),n=t.mat.length,offsetX=(q&1)*h-1,offsetY=(q>>1)*h-1;
+   targets.set(o,{x:cx-faceSize/2+(offsetX+n/2)*step+((q&1)?gap:-gap),y:cy-faceSize/2+(offsetY+n/2)*step+((q>>1)?gap:-gap),w:n*step,h:n*step,rotation:turn(o.m,t.mat),color:colors[i]})
+  })
+ }
+ const trayAspect=aspect/.29,tc=Math.max(1,Math.ceil(Math.sqrt(d.sheets.length*trayAspect))),tr=Math.ceil(d.sheets.length/tc),slot=Math.min(.50/tr,(2*aspect-.12)/tc);
+ d.sheets.forEach((sh,k)=>{
+  const cx=(k%tc-(tc-1)/2)*slot,cy=.71+(Math.floor(k/tc)-(tr-1)/2)*slot,bs=slot*.68;
+  if(sh.parts){
+   for(const part of sh.parts){
+    const o=find(part,inner),q=part.q,n=part.mat.length,ss=bs*.45;
+    targets.set(o,{x:cx+((q&1)?1:-1)*bs*.26,y:cy+((q>>1)?1:-1)*bs*.26,w:ss,h:ss,rotation:turn(o.m,part.mat),color:teal})
+   }
+  }else{
+   const o=find({mat:sh.mat},inner);
+   targets.set(o,{x:cx,y:cy,w:bs,h:bs,rotation:turn(o.m,sh.mat),color:teal})
+  }
+ });
+ for(const o of source){
+  const dest=targets.get(o),n=o.m.length,ox=(o.x+o.w/2-.5)*2*aspect,oy=(o.y+o.h/2-.5)*2;
+  if(!dest)throw Error("元の輪郭に対応する3Dパーツがありません");
+  let rot=dest.rotation*Math.PI/2;if(rot>Math.PI)rot-=2*Math.PI;
+  const x=mix(ox,dest.x,sort),y=mix(oy,dest.y,sort),w=mix(o.w*2*aspect,dest.w,sort),h=mix(o.h*2,dest.h,sort);
+  const angle=.16*lift*(1-sort),par=pose([x,y,0],angle,angle*.5,rot*sort);
+  const color=mix3(C.isOuter(o.m)?[.365,.537,.620]:[.345,.659,.584],dest.color,sort);
+  out.push({m:o.m,model:mul(mirror,local(par,-w/2,-h/2,0,w/n,h/n,Math.min(w,h)*.035*lift+.00001)),color,alpha:1,name:"source_piece",emissive:false})
+ }
+ const label=progress<.25?"3D / OUTLINE EXTRUSION":progress<.55?"3D / ARRANGING PIECES":"3D / FACE ASSEMBLY";
+ const detail=progress<.25?"輪郭の位置を保ったまま厚みを生成":progress<.55?"元ページの形状から接合先へ移動":"外枠 "+Math.min(6,Math.floor(join*7))+" / 6 面";
+ return {objects:out,waiting:d.sheets.map((_,k)=>({k})),mode:"source",label,detail,placed:0,total:d.sheets.length}
+}
 function shader(gl,kind,src){
  let s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s
 }
@@ -183,6 +232,12 @@ function create(canvas){
  const fs=shader(gl,gl.FRAGMENT_SHADER,"precision mediump float;varying vec3 vN;uniform vec3 uC;uniform float uA;uniform float uE;void main(){vec3 n=normalize(vN);float l=mix(0.50+0.50*abs(dot(n,normalize(vec3(-0.4,0.8,0.65)))),1.0,uE);gl_FragColor=vec4(uC*l,uA);}");
  let prog=gl.createProgram();gl.attachShader(prog,vs);gl.attachShader(prog,fs);gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.deleteShader(vs);gl.deleteShader(fs);
  const ap=gl.getAttribLocation(prog,"aP"),an=gl.getAttribLocation(prog,"aN"),um=gl.getUniformLocation(prog,"uM"),uvp=gl.getUniformLocation(prog,"uVP"),uc=gl.getUniformLocation(prog,"uC"),ua=gl.getUniformLocation(prog,"uA"),ue=gl.getUniformLocation(prog,"uE");
+ // Batched screen-space light sprites at true 3D hole centers. Drawn after
+ // the translucent shell so the interior points remain visible through it.
+ const pvs=shader(gl,gl.VERTEX_SHADER,"attribute vec3 aP;attribute vec3 aC;uniform mat4 uVP;uniform float uSize;varying vec3 vC;void main(){vC=aC;gl_Position=uVP*vec4(aP,1.0);gl_PointSize=uSize;}");
+ const pfs=shader(gl,gl.FRAGMENT_SHADER,"precision mediump float;varying vec3 vC;void main(){float r=length(gl_PointCoord-vec2(.5))*2.0;float halo=exp(-r*r*5.0)*.65;float core=1.0-smoothstep(.18,.42,r);float a=max(halo,core);if(r>1.0)discard;gl_FragColor=vec4(mix(vC,vec3(1.0),core*.65),a);}");
+ const pp=gl.createProgram();gl.attachShader(pp,pvs);gl.attachShader(pp,pfs);gl.linkProgram(pp);if(!gl.getProgramParameter(pp,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(pp));gl.deleteShader(pvs);gl.deleteShader(pfs);
+ const pa=gl.getAttribLocation(pp,"aP"),pc=gl.getAttribLocation(pp,"aC"),pvp=gl.getUniformLocation(pp,"uVP"),psz=gl.getUniformLocation(pp,"uSize"),pb=gl.createBuffer();
  let cache=new Map(),current=null;
  function reset(){for(let b of cache.values())gl.deleteBuffer(b.buffer);cache.clear();current=null}
  function buffer(m){
@@ -190,17 +245,17 @@ function create(canvas){
   const data=meshData(m),b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
   const info={buffer:b,count:data.length/6};cache.set(m,info);return info
  }
- function render(d,stage,p,yaw,pitch,zoom=1,opaque=false){
+ function render(d,stage,p,yaw,pitch,zoom=1,opaque=false,source=null){
   if(current!==d){reset();current=d}
-  const fullW=canvas.width,fullH=canvas.height,hasTray=stage<4,inventoryH=hasTray?Math.round(fullH*.29):0,mainH=fullH-inventoryH;
-  const aspect=Math.max(.1,fullW/Math.max(1,mainH)),sc=scene(d,stage,p,{opaque,aspect}),angle=.76;
+  const fullW=canvas.width,fullH=canvas.height,fromPages=stage===1&&source?.length,hasTray=stage<4&&!fromPages,inventoryH=hasTray?Math.round(fullH*.29):0,mainH=fullH-inventoryH;
+  const aspect=Math.max(.1,fullW/Math.max(1,mainH)),sc=fromPages?pageScene(d,source,p,aspect):scene(d,stage,p,{opaque,aspect}),angle=.76;
   const galleryDistance=aspect<1.05?Math.max(10.5,6.6/aspect):Math.max(8.0,10.4/aspect),cubeDistance=Math.max(6.7,7.3/aspect),boardDistance=Math.max(4.6,4.6/aspect);
   const dist=(sc.mode==="gallery"?galleryDistance:sc.mode==="board"?boardDistance:cubeDistance)/zoom;
   const target=sc.mode==="cube"?[.45,.25,0]:[0,0,0];
   // Orbit camera moves in 3D; the model matrices never depend on screen coordinates.
   const a=sc.mode==="gallery"||sc.mode==="board"?yaw*.42:yaw,b=sc.mode==="gallery"||sc.mode==="board"?pitch*.58:pitch;
   const eye=[target[0]+Math.sin(a)*Math.cos(b)*dist,target[1]+Math.sin(b)*dist,target[2]+Math.cos(a)*Math.cos(b)*dist];
-  const vp=mul(projection(angle,aspect,.03,100),view(eye,target));
+  const vp=fromPages?[1/aspect,0,0,0,0,1,0,0,0,0,-.1,0,0,0,0,1]:mul(projection(angle,aspect,.03,100),view(eye,target));
   gl.viewport(0,0,fullW,fullH);gl.clearColor(.035,.065,.088,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.viewport(0,inventoryH,fullW,mainH);
   gl.useProgram(prog);gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.CULL_FACE);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   gl.uniformMatrix4fv(uvp,false,new Float32Array(vp));
@@ -209,11 +264,24 @@ function create(canvas){
    gl.vertexAttribPointer(ap,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(an,3,gl.FLOAT,false,24,12);
    gl.uniformMatrix4fv(um,false,new Float32Array(o.model));gl.uniform3fv(uc,new Float32Array(o.color));gl.uniform1f(ua,o.alpha);gl.uniform1f(ue,o.emissive?1:0);gl.drawArrays(gl.TRIANGLES,0,b.count)
   }
-  const opaqueObjects=sc.objects.filter(o=>o.alpha>=.999),trans=sc.objects.filter(o=>o.alpha<.999);
+  const opaqueObjects=sc.objects.filter(o=>o.alpha>=.999&&!o.emissive),trans=sc.objects.filter(o=>o.alpha<.999&&!o.emissive);
   function distance(o){let n=o.m.length,p=point(o.model,[n/2,n/2,0]),r=sub(eye,p);return dot(r,r)}
   gl.depthMask(true);opaqueObjects.forEach(draw);
   gl.depthMask(false);trans.sort((a,b)=>distance(b)-distance(a)).forEach(draw);
   gl.depthMask(true);
+  const lights=sc.objects.filter(o=>o.name==="hole_light");
+  if(lights.length){
+   const data=new Float32Array(lights.length*6);
+   lights.forEach((o,i)=>{data.set(point(o.model,[.5,.5,0]),i*6);data.set(o.color,i*6+3)});
+   gl.useProgram(pp);gl.bindBuffer(gl.ARRAY_BUFFER,pb);gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW);
+   gl.enableVertexAttribArray(pa);gl.enableVertexAttribArray(pc);gl.vertexAttribPointer(pa,3,gl.FLOAT,false,24,0);gl.vertexAttribPointer(pc,3,gl.FLOAT,false,24,12);
+   gl.uniformMatrix4fv(pvp,false,new Float32Array(vp));
+   const dpr=fullW/Math.max(1,canvas.getBoundingClientRect().width),size=Math.max(4.5,Math.min(11,120/Math.sqrt(lights.length)));
+   gl.uniform1f(psz,size*dpr);
+   gl.depthMask(false);if(!opaque)gl.disable(gl.DEPTH_TEST);
+   gl.blendFunc(gl.SRC_ALPHA,gl.ONE);gl.drawArrays(gl.POINTS,0,lights.length);
+   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.useProgram(prog);
+  }
   // Inventory is a fixed-camera, model-based overview. No scrolling or
   // hiding of unplaced sheets. Every waiting piece has its own grid slot.
   const tray=sc.waiting;
@@ -235,10 +303,10 @@ function create(canvas){
     }else draw({m:sh.mat,model:local(parent,m.ox,m.oy,0,m.sx,m.sy,m.thickness),color,alpha:1});
    }
   }
-  return {label:sc.label,detail:sc.detail,meshes:sc.objects.filter(o=>!o.emissive).length,triangles:sc.objects.filter(o=>!o.emissive).reduce((n,o)=>n+buffer(o.m).count/3,0),waiting:sc.waiting.length,placed:sc.placed,total:sc.total,active:sc.active}
+  return {label:sc.label,detail:sc.detail,meshes:sc.objects.filter(o=>!o.emissive).length,triangles:sc.objects.filter(o=>!o.emissive).reduce((n,o)=>n+buffer(o.m).count/3,0),waiting:sc.waiting.length,placed:sc.placed,total:sc.total,active:sc.active,pageLayout:!!fromPages&&p<.55}
 
  }
- return {render,reset,dispose(){reset();gl.deleteProgram(prog)}}
+ return {render,reset,dispose(){reset();gl.deleteBuffer(pb);gl.deleteProgram(pp);gl.deleteProgram(prog)}}
 }
 // Same 3D geometry as the rendered scene, in final assembled position.
 // Separate OBJ objects retain the individual pieces and sheets.
@@ -253,5 +321,5 @@ function obj(d){
  }
  return lines.join("\n")+"\n"
 }
-return {create,meshData,scene,obj,point}
+return {create,meshData,scene,pageScene,obj,point}
 })();
