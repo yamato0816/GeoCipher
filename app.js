@@ -27,7 +27,7 @@ $("coverLanguage").addEventListener("change",stats);stats();
 function save(bytes,name,type="application/pdf"){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null;paused=false;lastFrame=null;$("pausePlayback").disabled=true;$("pausePlayback").textContent="一時停止"}
-function reset(){stop();elapsedMs=0;if(renderer)renderer.reset();$("saveModel").disabled=true;progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
+function reset(){stop();$("analysisPanel").dataset.focus="false";elapsedMs=0;if(renderer)renderer.reset();$("saveModel").disabled=true;progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
 function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);$("saveModel").disabled=false;const groups=new Map();for(const m of pieces){let v=previews.get(m);if(!groups.has(v.page))groups.set(v.page,[]);groups.get(v.page).push(m)}pageGroups=[...groups.values()];decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;$("traceReplay").disabled=false;setStage(0);if(auto)play()}
 function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["最初の1ページだけ外周と穴をなぞり、残りのページは一斉に輪郭を抽出して一覧表示します。元のPDFは変更しません。","テキストの輪郭と同じ位置で厚みを持たせ、実際の3Dパーツへ変換してから6面を組み立てます。",solution.geometry?"6面の12辺を相補的な輪郭で照合し、立方体を構成します。蓋は開いたままです。":"6面が立体に移動します。上面は挿入口として開いたままです。",solution.socket?"板の左右の突起が前後の外壁の穴に一致する位置を探索し、板を挿入して外壁をはめ込みます。":solution.geometry?"内部ピースの接合境界を照合し、蓋から底へ連続する凹凸から順番を決めます。":"分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。",solution.direct?"外壁と内部板の穴の絶対位置を直接読み取ります。相対座標の計算は不要です。":solution.geometry?"旧形式の基準空洞と内部空洞の位置差を読み、データを復元します。":"空洞の座標からデータを復元。ドラッグで回転できます。"][n];
 let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS",solution.geometry?"[ OK ] 12 CUBE EDGES MATCHED":"[ OK ] FRAME ORIENTATION RESOLVED",solution.socket?"[ OK ] "+solution.mounts.length+" UNIQUE WALL SLOTS / "+solution.sheets.length+" SHEETS / "+(solution.mounts.length*6)+" TAB CELLS":solution.geometry?"[ OK ] "+solution.chain.links+" PROFILE LINKS / "+solution.sheets.length+" SHEETS":"[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS",(solution.direct?"[ OK ] "+solution.outerDataCount+" OUTER DATA HOLES / "+solution.holes+" INTERIOR VOIDS / DIRECT READ\n":solution.geometry?"[ OK ] 96 SURFACE REFERENCES / "+solution.holes+" INTERIOR VOIDS\n":"")+"[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
@@ -45,17 +45,25 @@ function playbackFrame(now){
  if(elapsedMs>=total){stop();setStage(4);return}
  timer=requestAnimationFrame(playbackFrame)
 }
+function setFocus(on){
+ // Desktop keeps its original two-column layout; CSS activates the
+ // viewport-sized decoder only at mobile breakpoints.
+ $("analysisPanel").dataset.focus=String(!!on&&!!solution);
+ resize();
+}
+$("closeFocus").addEventListener("click",()=>setFocus(false));
+$("openFocus").addEventListener("click",()=>setFocus(true));
 function play(){
  if(!solution)return;stop();elapsedMs=0;
- if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(4);return}
- setStage(0,0);$("pausePlayback").disabled=false;timer=requestAnimationFrame(playbackFrame)
+ if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(4);setFocus(true);return}
+ setStage(0,0);setFocus(true);$("pausePlayback").disabled=false;timer=requestAnimationFrame(playbackFrame)
 }
 $("pausePlayback").addEventListener("click",()=>{
  if(!solution||$("pausePlayback").disabled)return;
  if(paused){paused=false;lastFrame=null;$("pausePlayback").textContent="一時停止";timer=requestAnimationFrame(playbackFrame)}
  else{paused=true;if(timer!==null)cancelAnimationFrame(timer);timer=null;lastFrame=null;$("pausePlayback").textContent="再開";draw()}
 });
-$("skipPlayback").addEventListener("click",()=>{if(solution){stop();setStage(4)}});
+$("skipPlayback").addEventListener("click",()=>{if(solution){stop();setStage(4);setFocus(true)}});
 function replayTrace(){
  if(!solution)return;stop();
  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(0);return}
@@ -64,7 +72,7 @@ function replayTrace(){
  timer=requestAnimationFrame(frame)
 }
 $("traceReplay").addEventListener("click",replayTrace);
-$("play").addEventListener("click",play);document.querySelectorAll("[data-stage]").forEach(b=>b.addEventListener("click",()=>{stop();if(solution)setStage(+b.dataset.stage)}));
+$("play").addEventListener("click",play);document.querySelectorAll("[data-stage]").forEach(b=>b.addEventListener("click",()=>{stop();if(solution){setStage(+b.dataset.stage);if(+b.dataset.stage===4)setFocus(true)}}));
 $("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked,$("splitSheets").checked,"direct");let b=C.pdf(g.pieces,$("cover").value,"",{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
 $("download").addEventListener("click",()=>generated&&save(generated,"geocipher-research.pdf"));
 async function selectFile(file){if(!file)return;try{if(file.size>60e6)throw Error("PDFは60 MB以下にしてください");selected=new Uint8Array(await file.arrayBuffer());$("filename").textContent=file.name+" / "+Math.ceil(file.size/1024)+" KB";$("decodeBtn").disabled=false;$("decodeError").textContent=""}catch(e){selected=null;$("decodeBtn").disabled=true;fail("decodeError",e)}}
@@ -148,6 +156,7 @@ function updateStatus(){
  const loaded=!!solution,complete=loaded&&stage===4&&progress>=1;
  const root=$("analysisPanel");
  root.dataset.state=complete?"complete":loaded?"working":"idle";
+ $("openFocus").hidden=!loaded;
  $("skipPlayback").disabled=!loaded||complete;
  $("decodeState").textContent=complete?"解読成功":loaded?(paused?"一時停止":"解析・組み立て中"):"PDFを待機中";
  $("decodeHeading").textContent=complete?"データの復元が完了しました":loaded?["文書から形状を抽出","輪郭を3D化・6面を接合","立方体の外枠を組み立て","内部板を配置・接合","穴からデータを読み取り"][stage]:"図形から情報を復元する";
