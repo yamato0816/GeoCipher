@@ -118,13 +118,14 @@ function parseDocument(bytes){
  if(bytes.byteLength>15e6)fail("PDFが大きすぎます");
  let s=ascii(bytes),pieces=[],previews=[],page=0;
  if(!s.startsWith("%PDF-"))fail("PDFではありません");
- function add(m,runs,l){
+ function add(m,runs,l,rules){
   pieces.push(m);
-  previews.push({page,runs,box:{x:l.x,y:842-l.y-l.dy*.68,w:m.length*l.chars*l.size*.6,h:m.length*l.dy}});
+  previews.push({page,runs,rules,box:{x:l.x,y:842-l.y-l.dy*.68,w:m.length*l.chars*l.size*.6,h:m.length*l.dy}});
  }
  for(let p of s.matchAll(/(?:^|\n)stream\r?\n([\s\S]*?)\r?\nendstream/g)){
   page++;let runs=textRuns(p[1]),single=parsePageV11(p[1]);
-  if(single){add(single,runs,layout(single.length));continue}
+  let rules=Array.from(p[1].matchAll(/([\d.]+) ([\d.]+) m ([\d.]+) ([\d.]+) l S/g),r=>({x1:+r[1],y1:842- +r[2],x2:+r[3],y2:842- +r[4]}));
+  if(single){add(single,runs,layout(single.length),rules);continue}
   let grids=Array.from({length:4},()=>mat(30));
   for(let t of runs){
    if(t.font!=="F1"||t.size!==7)continue;
@@ -137,7 +138,7 @@ function parseDocument(bytes){
   for(let j=0;j<grids.length;j++){
    let m=grids[j];if(!m.some(r=>r.some(Boolean)))continue;
    let big=m.some((r,y)=>r.some((v,x)=>v&&(x>=18||y>=18)));
-   add(big?m:m.slice(0,18).map(r=>r.slice(0,18)),runs,{x:xs[j%2],y:ys[j>>1],dy,size:7,chars:2});
+   add(big?m:m.slice(0,18).map(r=>r.slice(0,18)),runs,{x:xs[j%2],y:ys[j>>1],dy,size:7,chars:2},rules);
   }
  }
  if(pieces.length<25||pieces.length>152)fail("GeoCipher v1の文字配置が見つかりません");
