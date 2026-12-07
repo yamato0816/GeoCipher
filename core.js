@@ -280,7 +280,7 @@ function solveV2(pieces){
 // v3: actual tabs match apertures on two opposite cube walls.
 const socketOuterSizes=[24,44,64,84],isOuter=m=>m.length===18||socketOuterSizes.includes(m.length);
 const socketK=count=>Math.ceil((count+24)/40),socketN=k=>40*k+4;
-const socketRefs=N=>Array.from({length:16},(_,i)=>[[3,8,N-13,N-8][i%4],[3,8,N-13,N-8][i>>2]]);
+const socketRefs=N=>Array.from({length:16},(_,i)=>[[3,8,N-12,N-7][i%4],[3,8,N-12,N-7][i>>2]]);
 function slotColumns(N,count){
  const reserved=new Set(socketRefs(N).flatMap(([x])=>[x,x+1,x+2,x+3]));
  const available=Array.from({length:N},(_,i)=>i).filter(x=>x>=3&&x<N-3&&Math.abs(x-(N-1)/2)>1.5&&!reserved.has(x));
