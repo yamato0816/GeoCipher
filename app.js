@@ -3,7 +3,7 @@
 const C=globalThis.GeoCipher,$=id=>document.getElementById(id);
 let generated=null,selected=null,demo=null,pieces=null,solution=null,stage=0,yaw=-.65,pitch=.45,timer=null,decoded=false,progress=1,previews=new Map(),contourCache=new WeakMap(),pageGroups=[];
 const canvas=$("canvas"),ctx=canvas.getContext("2d"),modelCanvas=$("canvas3d");
-let renderer=null,modelError="",zoom=1,opaque=false;
+let renderer=null,modelError="",zoom=1,opaque=false,paused=false,elapsedMs=0,lastFrame=null;
 try{renderer=globalThis.GeoModel3D.create(modelCanvas)}catch(e){modelError=e.message}
 const stageNames=["DOCUMENT / CONTOUR TRACE","SIX PLANAR FACES","CUBE FRAME","INTERNAL SHEETS","GEOMETRY DECODED"];
 const colors=["#507b9d","#679a87","#b99b68","#9480ac","#6b99a0","#a77979"];
@@ -26,24 +26,36 @@ for(const id of ["classic","repeatCover","splitSheets"])$(id).addEventListener("
 $("coverLanguage").addEventListener("change",stats);stats();
 function save(bytes,name,type="application/pdf"){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
-function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
-function reset(){stop();if(renderer)renderer.reset();$("saveModel").disabled=true;progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
+function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null;paused=false;lastFrame=null;$("pausePlayback").disabled=true;$("pausePlayback").textContent="一時停止"}
+function reset(){stop();elapsedMs=0;if(renderer)renderer.reset();$("saveModel").disabled=true;progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
 function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);$("saveModel").disabled=false;const groups=new Map();for(const m of pieces){let v=previews.get(m);if(!groups.has(v.page))groups.set(v.page,[]);groups.get(v.page).push(m)}pageGroups=[...groups.values()];decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;$("traceReplay").disabled=false;setStage(0);if(auto)play()}
 function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["最初の1ページだけ外周と穴をなぞり、残りのページは一斉に輪郭を抽出して一覧表示します。元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。",solution.geometry?"6面の12辺を相補的な輪郭で照合し、立方体を構成します。蓋は開いたままです。":"6面が立体に移動します。上面は挿入口として開いたままです。",solution.socket?"板の左右の突起が前後の外壁の穴に一致する位置を探索し、板を挿入して外壁をはめ込みます。":solution.geometry?"内部ピースの接合境界を照合し、蓋から底へ連続する凹凸から順番を決めます。":"分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。",solution.direct?"外壁と内部板の穴の絶対位置を直接読み取ります。相対座標の計算は不要です。":solution.geometry?"旧形式の基準空洞と内部空洞の位置差を読み、データを復元します。":"空洞の座標からデータを復元。ドラッグで回転できます。"][n];
 let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS",solution.geometry?"[ OK ] 12 CUBE EDGES MATCHED":"[ OK ] FRAME ORIENTATION RESOLVED",solution.socket?"[ OK ] "+solution.mounts.length+" UNIQUE WALL SLOTS / "+solution.sheets.length+" SHEETS / "+(solution.mounts.length*6)+" TAB CELLS":solution.geometry?"[ OK ] "+solution.chain.links+" PROFILE LINKS / "+solution.sheets.length+" SHEETS":"[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS",(solution.direct?"[ OK ] "+solution.outerDataCount+" OUTER DATA HOLES / "+solution.holes+" INTERIOR VOIDS / DIRECT READ\n":solution.geometry?"[ OK ] 96 SURFACE REFERENCES / "+solution.holes+" INTERIOR VOIDS\n":"")+"[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
 const traceMs=2500,overviewMs=1700;
 function traceDuration(){return traceMs+overviewMs}
-function play(){
- if(!solution)return;stop();
- if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(4);return}
- const durations=[traceDuration(),2400,2800,solution.sheets.some(s=>s.parts)?6500:4700,3600],total=durations.reduce((a,b)=>a+b,0);
- let start=null,last=-1;
- function frame(now){if(start===null)start=now;let elapsed=Math.min(now-start,total),n=0;while(n<4&&elapsed>=durations[n])elapsed-=durations[n++];
- let p=Math.min(1,elapsed/durations[n]);if(n!==last){setStage(n,p);last=n}else{progress=p;draw()}
- if(now-start>=total){timer=null;setStage(4);return}timer=requestAnimationFrame(frame)}
- timer=requestAnimationFrame(frame)
+function durations(){const n=solution.sheets.length;return [traceDuration(),6500,6500,Math.min(98000,4200+n*(solution.sheets.some(s=>s.parts)?1500:850)),4700]}
+function playbackFrame(now){
+ if(!solution||paused)return;
+ const ds=durations(),total=ds.reduce((a,b)=>a+b,0);
+ if(lastFrame!==null)elapsedMs=Math.min(total,elapsedMs+Math.max(0,now-lastFrame));lastFrame=now;
+ let remain=elapsedMs,n=0;while(n<4&&remain>=ds[n])remain-=ds[n++];
+ let p=Math.min(1,remain/ds[n]);
+ if(stage!==n)setStage(n,p);else{progress=p;draw()}
+ if(elapsedMs>=total){stop();setStage(4);return}
+ timer=requestAnimationFrame(playbackFrame)
 }
+function play(){
+ if(!solution)return;stop();elapsedMs=0;
+ if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(4);return}
+ setStage(0,0);$("pausePlayback").disabled=false;timer=requestAnimationFrame(playbackFrame)
+}
+$("pausePlayback").addEventListener("click",()=>{
+ if(!solution||$("pausePlayback").disabled)return;
+ if(paused){paused=false;lastFrame=null;$("pausePlayback").textContent="一時停止";timer=requestAnimationFrame(playbackFrame)}
+ else{paused=true;if(timer!==null)cancelAnimationFrame(timer);timer=null;lastFrame=null;$("pausePlayback").textContent="再開";draw()}
+});
+$("skipPlayback").addEventListener("click",()=>{if(solution){stop();setStage(4)}});
 function replayTrace(){
  if(!solution)return;stop();
  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(0);return}
@@ -61,7 +73,7 @@ $("decodeBtn").addEventListener("click",()=>{try{$("decodeError").textContent=""
 $("lastBtn").addEventListener("click",()=>{try{if(generated)load(generated)}catch(e){fail("decodeError",e)}});
 function demoPDF(){if(!demo){const g=C.generate("HELLO VIVANT","text",true,true,"direct");demo=C.pdf(g.pieces,"","THEORETICAL NOTES ON ENERGY SYSTEMS")}return demo}
 $("demoDownload").addEventListener("click",()=>{try{save(demoPDF(),"research-notes-01.pdf")}catch(e){fail("demoError",e)}});$("demoRun").addEventListener("click",()=>{try{load(demoPDF())}catch(e){fail("demoError",e)}});
-function renderResult(){let d=solution;$("resultMeta").textContent=(d.direct?"DIRECT 3D GEOMETRY / ":d.geometry?"3D REFERENCE / ":"")+d.type.toUpperCase()+" / "+d.bytes+" B / CRC32 "+d.crc;$("resultText").textContent=d.text;$("output").hidden=true;$("urlLink").hidden=true;$("urlLink").removeAttribute("href");if(d.type==="url"){try{let u=new URL(d.text);if(["https:","http:"].includes(u.protocol)){$("urlLink").href=u.href;$("urlLink").hidden=false}}catch{}}$("runCode").hidden=d.type!=="program"}
+function renderResult(){let d=solution;$("resultBytes").textContent=d.bytes+" B";$("resultType").textContent=({text:"テキスト",url:"URL",program:"プログラム"})[d.type]||d.type.toUpperCase();$("resultCRC").textContent=d.crc.toUpperCase();$("resultMeta").textContent=(d.direct?"DIRECT 3D GEOMETRY / ":d.geometry?"3D REFERENCE / ":"")+d.type.toUpperCase()+" / "+d.bytes+" B / CRC32 "+d.crc;$("resultText").textContent=d.text;$("output").hidden=true;$("urlLink").hidden=true;$("urlLink").removeAttribute("href");if(d.type==="url"){try{let u=new URL(d.text);if(["https:","http:"].includes(u.protocol)){$("urlLink").href=u.href;$("urlLink").hidden=false}}catch{}}$("runCode").hidden=d.type!=="program"}
 $("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(solution.text);$("copy").textContent="コピー済み";setTimeout(()=>$("copy").textContent="コピー",1000)}catch{ $("copy").textContent="コピー不可（文字を選択）"}});
 $("saveData").addEventListener("click",()=>save(C.utf8(solution.text),solution.type==="program"?"recovered-code.txt":"recovered-data.txt","text/plain;charset=utf-8"));
 $("runCode").addEventListener("click",()=>{let output=[];try{for(let line of solution.text.split(/\r?\n/)){if(!line.trim())continue;if(line.startsWith("PRINT "))output.push(line.slice(6));else{let m=line.match(/^ADD (-?\d{1,9}) (-?\d{1,9})$/);if(!m)throw Error("対応する命令は PRINT 文字列 と ADD 整数 整数 のみです。任意のJavaScriptは実行しません。");output.push(String(+m[1]+ +m[2]))}}$("output").textContent=output.join("\n")||"(出力なし)"}catch(e){$("output").textContent=e.message}$("output").hidden=false});
@@ -119,14 +131,36 @@ function documentText(preview,x,y,sx,sy,alpha=1,bodyOnly=false){
  }
  ctx.restore()
 }
+function updateStatus(){
+ const loaded=!!solution,complete=loaded&&stage===4&&progress>=1;
+ const root=$("analysisPanel");
+ root.dataset.state=complete?"complete":loaded?"working":"idle";
+ $("skipPlayback").disabled=!loaded||complete;
+ $("decodeState").textContent=complete?"解読成功":loaded?(paused?"一時停止":"解析・組み立て中"):"PDFを待機中";
+ $("decodeHeading").textContent=complete?"データの復元が完了しました":loaded?["文書から形状を抽出","6面のジグソーを接合","立方体の外枠を組み立て","内部板を配置・接合","穴からデータを読み取り"][stage]:"図形から情報を復元する";
+ const pct=loaded?Math.round((stage+progress)*20):0;
+ $("decodeProgress").value=complete?100:pct;$("progressValue").textContent=(complete?100:pct)+"%";
+ $("pieceCount").textContent=loaded?String(pieces.length):"—";
+ $("holeCount").textContent=loaded?String(solution.holes+(solution.outerDataCount||0)):"—";
+ $("verifyState").textContent=complete?"一致":"—";
+ if(!loaded||stage===0){$("placedCount").textContent=loaded?"0 / "+solution.sheets.length:"—";$("waitingCount").textContent=loaded?String(solution.sheets.length):"—";$("meshCount").textContent="—"}
+ for(const b of document.querySelectorAll("[data-stage]")){b.classList.toggle("done",loaded&&(complete||+b.dataset.stage<stage));b.setAttribute("aria-current",loaded&&+b.dataset.stage===stage?"step":"false")}
+}
 function draw(){
+ updateStatus();
  const inModel=!!solution&&stage>0;
- canvas.hidden=inModel;modelCanvas.hidden=!inModel;$("modelStatus").hidden=!inModel;
+ canvas.hidden=inModel;modelCanvas.hidden=!inModel;$("modelStatus").hidden=!inModel;$("inventoryLabel").hidden=!inModel||stage===4;
  for(const id of ["shellMode","zoomIn","zoomOut"])$(id).disabled=!inModel||!renderer;
  if(inModel){
   if(!renderer){$("modelStatus").textContent="3D描画を利用できません："+modelError+"。PDFの復号・OBJ保存は利用できます。";return}
   try{let frame=renderer.render(solution,stage,progress,yaw,pitch,zoom,opaque);
-   $("canvasLabel").textContent=frame.label;$("modelStatus").textContent=frame.detail+" · "+frame.meshes+" MESHES / "+frame.triangles.toLocaleString()+" TRIANGLES";
+   $("canvasLabel").textContent=frame.label;
+   $("modelStatus").textContent=frame.detail;
+   $("inventoryLabel").hidden=stage===4;
+   $("inventoryLabel").textContent="待機パーツ  "+frame.waiting+" / "+frame.total+" 板";
+   $("placedCount").textContent=frame.placed+" / "+frame.total;
+   $("waitingCount").textContent=String(frame.waiting);
+   $("meshCount").textContent=String(frame.meshes);
   }catch(e){$("modelStatus").textContent="3D描画エラー："+e.message}
   return
  }
