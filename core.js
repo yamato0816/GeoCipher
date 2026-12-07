@@ -69,6 +69,18 @@ const compactLayout=(n,language="en")=>{
  const width=Math.round((n*pitch+2*margin)*100)/100,height=n*dy+2*margin;
  return {...base,x:margin,y:Math.round((height-margin-dy*.78)*100)/100,dy,pitch,width,height};
 };
+// v1.7: one square paper size for every page, regardless of piece size.
+const PAPER=426;
+const unifiedLayout=(n,language="en")=>{
+ const base=language==="ja"?jpLayout(n):layout(n);
+ const size=n===17?15.5:base.size;
+ const pitch=n===17?18.6:base.pitch||base.chars*size*.6;
+ const dy=n===18?18.5:n===17?19.5:12.6;
+ return {...base,size,pitch,dy,width:PAPER,height:PAPER,
+ x:Math.round((PAPER-n*pitch)/2*100)/100,
+ y:Math.round(((PAPER+n*dy)/2-dy*.78)*100)/100};
+};
+const isUnified=p=>p.width===PAPER&&p.height===PAPER;
 const headings=["Research context","Model assumptions","Analytical framework","Boundary conditions","Experimental design","Observational methods","Parameter sensitivity","Interpretation","Validation and limitations","Further investigation"];
 function makeCover(cover){
  let src=clean(cover||"");
@@ -112,16 +124,16 @@ function pdfJapanese(pieces,cover,title,options={}){
  const line=(z,x,y,t,pitch)=>Array.from(t,(c,i)=>tx(z,x+i*pitch,y,c)).join("");
  const pages=[];
  // Retain surplus original text on plain, non-carrier continuation pages.
- const extra=input.slice(needed),extraCapacity=40*33;
+ const extra=input.slice(needed),extraCapacity=36*25;
  for(const m of pieces){
-  let l=compactLayout(m.length,"ja"),body="";
+  let l=unifiedLayout(m.length,"ja"),body="";
   for(let y=0;y<m.length;y++)for(let x=0;x<m.length;x++)if(m[y][x])body+=tx(l.size,l.x+x*l.pitch,l.y-y*l.dy,source[at++%source.length]);
   pages.push({body,width:l.width,height:l.height});
  }
  for(let i=0;i<extra.length;i+=extraCapacity){
-  let chunk=extra.slice(i,i+extraCapacity),rows=Math.ceil(chunk.length/40),height=48+rows*15,body="";
-  for(let y=0;y<rows;y++){let row=chunk.slice(y*40,(y+1)*40).join("");body+=line(10,24,height-36-y*15,row,10.5)}
-  pages.push({body,width:48+40*10.5,height});
+  let chunk=extra.slice(i,i+extraCapacity),rows=Math.ceil(chunk.length/36),body="";
+  for(let y=0;y<rows;y++){let row=chunk.slice(y*36,(y+1)*36).join("");body+=line(10,24,PAPER-36-y*15,row,10.5)}
+  pages.push({body,width:PAPER,height:PAPER});
  }
  let o=[null,"<< /Type /Catalog /Pages 2 0 R >>","",
  "<< /Type /Font /Subtype /Type0 /BaseFont /HeiseiMin-W3 /Encoding /UniJIS-UTF16-H /DescendantFonts [4 0 R] >>",
@@ -135,7 +147,7 @@ function pdfJapanese(pieces,cover,title,options={}){
 function parsePageJP(runs,pageSize){
  let candidates=[];
  for(let n of (pageSize.width===595&&pageSize.height===842?[18,30]:[18,30,17])){
-  let l=pageSize.width===595&&pageSize.height===842?jpLayout(n):compactLayout(n,"ja"),m=mat(n),seen=new Set();
+  let l=pageSize.width===595&&pageSize.height===842?jpLayout(n):isUnified(pageSize)?unifiedLayout(n,"ja"):compactLayout(n,"ja"),m=mat(n),seen=new Set();
   if(l.width&&(Math.abs(l.width-pageSize.width)>.01||Math.abs(l.height-pageSize.height)>.01))continue;
   for(let t of runs){if(t.font!=="F5"||t.size!==l.size)continue;
    let xx=(t.x-l.x)/l.pitch,yy=(l.y-t.y)/l.dy,x=Math.round(xx),y=Math.round(yy);
@@ -184,7 +196,7 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
  }
  const tx=(font,z,x,y,s)=>"BT /"+font+" "+z+" Tf 1 0 0 1 "+x.toFixed(2)+" "+y.toFixed(2)+" Tm ("+esc(s)+") Tj ET\n";
  for(const m of pieces){
-  let l=compactLayout(m.length),body="";
+  let l=unifiedLayout(m.length),body="";
   for(let y=0;y<m.length;y++)body+=tx("F1",l.size,l.x,l.y-y*l.dy,line(m[y],l.chars));
   pages.push({body,width:l.width,height:l.height});
  }
@@ -195,14 +207,14 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
   if(remainder){
    let lines=[],row="";
    for(let word of remainder.split(/\s+/)){
-    while(word.length>44){if(row){lines.push(row);row=""}lines.push(word.slice(0,44));word=word.slice(44)}
+    while(word.length>37){if(row){lines.push(row);row=""}lines.push(word.slice(0,37));word=word.slice(37)}
     if(!word)continue;
-    if(row&&row.length+word.length+1>44){lines.push(row);row=word}else row+=(row?" ":"")+word;
+    if(row&&row.length+word.length+1>37){lines.push(row);row=word}else row+=(row?" ":"")+word;
    }if(row)lines.push(row);
-   for(let i=0;i<lines.length;i+=36){
-    let chunk=lines.slice(i,i+36),height=48+chunk.length*14,body="";
-    chunk.forEach((text,j)=>body+=tx("F4",10,24,height-35-j*14,text));
-    pages.push({body,width:468,height});
+   for(let i=0;i<lines.length;i+=26){
+    let chunk=lines.slice(i,i+26),body="";
+    chunk.forEach((text,j)=>body+=tx("F4",10,24,PAPER-35-j*14,text));
+    pages.push({body,width:PAPER,height:PAPER});
 
    }
   }
@@ -215,7 +227,7 @@ function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={})
 function parsePageV11(s,pageSize){
  let candidates=[];
  for(let n of (pageSize.width===595&&pageSize.height===842?[18,30]:[18,30,17])){
-  const l=pageSize.width===595&&pageSize.height===842?layout(n):compactLayout(n),m=mat(n),seen=new Set();
+  const l=pageSize.width===595&&pageSize.height===842?layout(n):isUnified(pageSize)?unifiedLayout(n):compactLayout(n),m=mat(n),seen=new Set();
   if(l.width&&(Math.abs(l.width-pageSize.width)>.01||Math.abs(l.height-pageSize.height)>.01))continue;
   for(let v of s.matchAll(/BT \/F1 ([\d.]+) Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g)){
    if(+v[1]!==l.size||Math.abs(+v[2]-l.x)>.01)continue;
