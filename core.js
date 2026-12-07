@@ -126,7 +126,12 @@ function groupTiles(input,kind){
   for(const b of lists[0].get(-a.e[1])||[])for(const c of lists[1].get(-a.e[2])||[])for(const d of lists[2].get(-b.e[2]+","+(-c.e[1]))||[]){
    let ts=[a,b,c,d];if(new Set(ts.map(t=>t.id)).size!==4||ts.some(t=>used.has(t.id)))continue;
    let m;try{m=assembleTiles(ts)}catch{continue}
-   matches.push({tiles:ts,mat:m,sides:sideProfiles(ts)});
+   let sides=sideProfiles(ts);
+   if(kind==="face"){
+    let expected=tileSet(mat(32,1),[a.e[1],a.e[2],b.e[2],c.e[1]],sides);
+    if(ts.some((t,q)=>t.mat.some((row,y)=>row.some((v,x)=>v!==expected[q][y][x]))))continue;
+   }
+   matches.push({tiles:ts,mat:m,sides});
   }
   if(matches.length!==1)fail("平面の接合候補が一意ではありません ("+matches.length+")");
   let f=matches[0];f.tiles.forEach(t=>used.add(t.id));out.push(f)
@@ -224,7 +229,7 @@ function solveV2(pieces){
  let divided=pieces.filter(m=>m.length===20);
  for(let f of groupTiles(divided,"sheet")){
   let sh=readSheetV2(f.mat);
-  while(!f.mat.every((r,y)=>r.every((v,x)=>v===sh.mat[y][x])))f=rotateFace(f);
+  let turns=0;while(!f.mat.every((r,y)=>r.every((v,x)=>v===sh.mat[y][x]))){if(turns++>=3)fail("内部板の回転を復元できません");f=rotateFace(f)}
   raw.push({...sh,parts:f.tiles.map((t,q)=>({...t,q}))})
  }
  let byEntry=new Map();for(let sh of raw){if(byEntry.has(sh.entry))fail("内部板の接合が分岐しています");byEntry.set(sh.entry,sh)}
@@ -232,7 +237,7 @@ function solveV2(pieces){
  while(byEntry.has(key)){let sh=byEntry.get(key);byEntry.delete(key);sheets.push({...sh,index:sheets.length});key=sh.exit}
  if(byEntry.size||key!==cube.end||!sheets.length||sheets.some(sh=>sh.classic!==sheets[0].classic)||sheets[0].classic&&sheets.length!==11)fail("内部板が蓋から底まで連続して接合しません");
  let n=sheets.flatMap(sh=>sh.values),a=Uint8Array.from(Array.from({length:Math.floor(n.length/2)},(_,i)=>n[i*2]*16+n[i*2+1]));
- return {faces:cube.faces,sheets,holes:n.length,geometry:true,...unpack(a)}
+ return {faces:cube.faces,sheets,holes:n.length,geometry:true,chain:{start:cube.start,end:cube.end,links:sheets.length+1},...unpack(a)}
 }
 
 const CORPUS=["The following report examines the behavior of coupled systems under changing boundary conditions. The measurements are interpreted as observations rather than direct evidence of a particular physical mechanism. A consistent description requires the separation of experimental assumptions from the quantities that are actually recorded.","The theoretical framework considers the relationship between energy transport, material response, and the stability of a controlled environment. Each section develops an independent model and describes the conditions under which its conclusions may no longer apply. The objective is to establish a reproducible method of analysis.","A comparative investigation is proposed to evaluate the sensitivity of the model to variations in initial parameters. The results should be considered in the context of uncertainty, instrument resolution, and the limitations of the available computational resources.","Future work will examine alternative representations of the same experimental system. Geometrical methods may provide a convenient means of organizing information while preserving the distinction between measured quantities and their interpretation. This is a fictional research narrative prepared for a demonstration."];
@@ -341,7 +346,7 @@ function parsePageJP(runs,pageSize){
 }
 
 function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES",options={}){
- if((cover||"").length>300000)fail("表向き本文は30万文字以内にしてください。");
+ if((cover||"").length>500000)fail("表向き本文は50万文字以内にしてください。");
  if(options.language==="ja")return pdfJapanese(pieces,cover,title,options);
  let custom=clean(cover||""),source=custom||makeCover(""),words=source.trim().split(/\s+/),wordIndex=0,pending="",pages=[],safe=clean(title).slice(0,72)||"RESEARCH NOTES";
  if(custom&&options.strict&&coverCount(custom)<pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length*(m.length===18?3:2),0))fail("英語本文が推奨文字数に達していません。");
@@ -431,7 +436,7 @@ function textRuns(stream){
  return runs;
 }
 function parseDocument(bytes){
- if(bytes.byteLength>25e6)fail("PDFが大きすぎます");
+ if(bytes.byteLength>40e6)fail("PDFが大きすぎます");
  let s=ascii(bytes),pieces=[],previews=[],page=0;
  if(!s.startsWith("%PDF-"))fail("PDFではありません");
  const sizes=Array.from(s.matchAll(/\/Type \/Page\b[^\r\n]*?\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/g),m=>({width:+m[1],height:+m[2]}));
