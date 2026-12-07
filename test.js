@@ -153,7 +153,7 @@ for(const split of [true,false])for(const language of ["en","ja"])for(const payl
  const d=C.solve(C.parsePDF(C.pdf(g.pieces,"","",{language})));
  assert.equal(d.text,payload);assert(d.direct);assert.equal(d.referenceCount,0);assert.equal(d.outerDataCount,12);
  assert(d.readings.every(r=>r.value===r.position));
- const completed=M.scene(d,4,1,{opaque:true});
+ const completed=M.scene(d,4,1,{opaque:true,exporting:true});
  assert.equal(completed.objects.length,24+g.layers);
  assert(completed.objects.every(o=>o.model.every(Number.isFinite)));
  if(payload==="HELLO VIVANT"){const obj=M.obj(d);assert.equal((obj.match(/^o /gm)||[]).length,35);assert(obj.includes("\nf "))}
@@ -162,3 +162,17 @@ const ringMesh=M.meshData([[1,1,1],[1,0,1],[1,1,1]]);
 assert.equal(ringMesh.length%18,0);
 assert.equal(ringMesh.length/18,32);
 console.log("v4: direct surface/interior payload, 3D mesh and OBJ export verified.");
+
+{
+ const d=C.solve(C.generate("HELLO VIVANT","text",true,true,"direct").pieces);
+ for(let stage=1;stage<=4;stage++)for(const p of [0,.1,.3,.5,.7,.9,1]){
+  const sc=M.scene(d,stage,p);
+  assert.equal(sc.objects.filter(o=>/^sheet_\d{3}$/.test(o.name)).length+sc.waiting.length,d.sheets.length);
+  assert(sc.objects.every(o=>o.model.every(Number.isFinite)));
+ }
+ const sc=M.scene(d,4,1);
+ assert.equal(sc.objects.filter(o=>o.name==="hole_light").length,56);
+ assert.equal(M.scene(d,4,1,{opaque:true,exporting:true}).objects.length,35);
+ assert(!M.obj(d).includes("hole_light"));
+ console.log("v4.2: persistent inventory, emissive apertures, export isolation verified.");
+}
