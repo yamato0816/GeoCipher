@@ -34,7 +34,7 @@ function traceDuration(){return Math.ceil(pageGroups.length/batchSize)*batchMs+s
 function play(){
  if(!solution)return;stop();
  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(4);return}
- const durations=[traceDuration(),1850,1550,solution.geometry?7800:solution.sheets.some(s=>s.parts)?4850:2250,solution.geometry?5500:1100],total=durations.reduce((a,b)=>a+b,0);
+ const durations=[traceDuration(),2300,2700,solution.geometry?Math.max(11000,Math.min(40000,solution.sheets.length*650+6000)):Math.max(6500,solution.sheets.length*450+2500),solution.geometry?5500:1600],total=durations.reduce((a,b)=>a+b,0);
  let start=null,last=-1;
  function frame(now){if(start===null)start=now;let elapsed=Math.min(now-start,total),n=0;while(n<4&&elapsed>=durations[n])elapsed-=durations[n++];
  let p=Math.min(1,elapsed/durations[n]);if(n!==last){setStage(n,p);last=n}else{progress=p;draw()}
@@ -118,7 +118,35 @@ function scattered(i){return gridPos(i,32,height-56)}
 function facePos(i){let cols=width<450?2:3,rows=Math.ceil(6/cols),s=Math.min((width-30)/cols,(height-48)/rows)-20;return{x:(width-cols*(s+20))/2+i%cols*(s+20),y:32+Math.floor(i/cols)*(s+20),s}}
 function label(t,x,y){ctx.font="10px monospace";ctx.fillStyle="#91aeb8";ctx.textAlign="center";ctx.fillText(t,x,y)}
 function rotationOf(original,target){let variants=C.rots(original);return variants.findIndex(m=>m.every((r,y)=>r.every((v,x)=>v===target[y][x])))}
-function rotateGrid(m,x,y,s,angle,color){ctx.save();ctx.translate(x,y);ctx.rotate(angle);outline(m,-s/2,-s/2,s,s,color,1,1.3);ctx.restore()}
+// Draw the actual polygon (including internal voids), not a rectangular
+// approximation. Side walls are extruded from the same contour segments.
+function pathLoops(m,fn){
+ ctx.beginPath();
+ for(const loop of getContours(m)){loop.forEach(([x,y],i)=>{const p=fn(x,y);if(i)ctx.lineTo(p[0],p[1]);else ctx.moveTo(p[0],p[1])});ctx.closePath()}
+}
+function surface(m,fn,color,opacity,stroke=true){
+ ctx.save();ctx.globalAlpha*=opacity;pathLoops(m,fn);ctx.fillStyle=color;ctx.fill("evenodd");
+ if(stroke){ctx.strokeStyle=color;ctx.lineWidth=.85;ctx.stroke()}ctx.restore()
+}
+function solidBoard(m,front,back,color,opacity=.25){
+ // The back and side walls provide subtle thickness while retaining the
+ // wireframe character. Every interior hole stays open.
+ surface(m,back,color,opacity*.45,false);
+ ctx.save();ctx.globalAlpha*=Math.min(.85,opacity*1.8);ctx.fillStyle="#38545b";
+ for(const loop of getContours(m))for(let i=1;i<loop.length;i++){
+  const a=front(...loop[i-1]),b=front(...loop[i]),c=back(...loop[i]),d=back(...loop[i-1]);
+  ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.lineTo(d[0],d[1]);ctx.closePath();ctx.fill()
+ }
+ ctx.restore();
+ surface(m,front,color,opacity,false);strokeContours(m,front,color,1,1.05);
+}
+function tiltedBoard(m,x,y,s,angle,color,opacity=.22){
+ const n=m.length,ca=Math.cos(angle),sa=Math.sin(angle);
+ const front=(u,v)=>{let a=(u/n-.5)*s,b=(v/n-.5)*s,U=a*ca-b*sa,V=a*sa+b*ca;return [x+U+V*.16,y+V*.84]};
+ const back=(u,v)=>{let p=front(u,v);return [p[0]+s*.018,p[1]+Math.max(1.2,s*.045)]};
+ solidBoard(m,front,back,color,opacity);
+}
+function rotateGrid(m,x,y,s,angle,color){tiltedBoard(m,x,y,s,angle,color)}
 if(stage===0){
  const scanMs=Math.ceil(pageGroups.length/batchSize)*batchMs,elapsed=progress*(scanMs+settleMs);
  const settling=elapsed>=scanMs,settle=settling?ease((elapsed-scanMs)/settleMs):0;
@@ -190,9 +218,9 @@ if(stage===0){
 }
 if(stage===1){
  for(let i=0;i<6;i++){let f=facePos(i),face=solution.faces[i];
-  ctx.strokeStyle="#38515d";ctx.setLineDash([3,4]);ctx.strokeRect(f.x,f.y,f.s,f.s);ctx.setLineDash([]);
+  ctx.strokeStyle="#38515d";ctx.setLineDash([3,4]);ctx.beginPath();ctx.moveTo(f.x-f.s*.08,f.y+f.s*.08);ctx.lineTo(f.x+f.s*.92,f.y+f.s*.08);ctx.lineTo(f.x+f.s*1.08,f.y+f.s*.92);ctx.lineTo(f.x+f.s*.08,f.y+f.s*.92);ctx.closePath();ctx.stroke();ctx.setLineDash([]);
   face.tiles.forEach((t,q)=>{
-   let start=scattered(t.id),endX=f.x+(q%2+.5)*f.s/2,endY=f.y+(Math.floor(q/2)+.5)*f.s/2;
+   let start=scattered(t.id),endX=f.x+(q%2+.5)*f.s/2+((q>>1)-.5)*f.s*.08,endY=f.y+f.s/2+((q>>1)-.5)*f.s*.42;
    let p=ease(progress*1.6-i*.075-q*.045),angle=rotationOf(outerPieces[t.id],t.mat)*Math.PI/2;if(angle>Math.PI)angle-=2*Math.PI;
    rotateGrid(outerPieces[t.id],mix(start.x,endX,p),mix(start.y,endY,p),mix(start.s,f.s*18/32,p),angle*p,colors[i]);
   });
@@ -209,18 +237,19 @@ if(stage===3&&splitSheets&&progress<joinEnd){
  const slot=Math.max(1,Math.min((width-28)/cols,(height-60)/rows)),size=slot*.78;
  for(let i=0;i<n;i++){
   const sh=sheets[i],cx=width/2+(i%cols-(cols-1)/2)*slot,cy=32+(height-60-rows*slot)/2+(Math.floor(i/cols)+.5)*slot;
-  if(!sh.parts){outline(sh.mat,cx-size/2,cy-size/2,size,size,"#8ce9d4",1,.85);continue}
+  if(!sh.parts){tiltedBoard(sh.mat,cx,cy,size,0,"#8ce9d4");continue}
   let t=ease((p-i/Math.max(1,n-1)*.24)/.76),fade=ease((t-.72)/.28);
   for(const part of sh.parts){
    const start=scattered(orderedIndex.get(part.source)),q=part.q,step=size/sh.mat.length,cellCount=part.source.length;
-   const endX=solution.geometry?cx-size/2+((q&1)*18+cellCount/2)*step:cx-size/2+((q&1)*15+6.5)*step;
-   const endY=solution.geometry?cy-size/2+((q>>1)*18+cellCount/2)*step:cy-size/2+((q>>1)*15+6.5)*step;
+   const localX=-size/2+(solution.geometry?((q&1)*18+cellCount/2):((q&1)*15+6.5))*step;
+   const localY=-size/2+(solution.geometry?((q>>1)*18+cellCount/2):((q>>1)*15+6.5))*step;
+   const endX=cx+localX+localY*.16,endY=cy+localY*.84;
    let angle=part.rotation*Math.PI/2;if(angle>Math.PI)angle-=2*Math.PI;
    ctx.save();ctx.globalAlpha=1-fade;
    rotateGrid(part.source,mix(start.x,endX,t),mix(start.y,endY,t),mix(start.s,cellCount*step,t),angle*t,"#8ce9d4");
    ctx.restore();
   }
-  ctx.save();ctx.globalAlpha=fade;outline(sh.mat,cx-size/2,cy-size/2,size,size,"#a5f0db",1,1);ctx.restore();
+  ctx.save();ctx.globalAlpha=fade;tiltedBoard(sh.mat,cx,cy,size,0,"#a5f0db",.26);ctx.restore();
  }
  $("canvasLabel").textContent="INTERNAL SHEETS / FOUR-PIECE ASSEMBLY";
  label("4 PIECES → 1 SHEET  ·  "+n+" SHEETS",width/2,height-12);return
@@ -231,8 +260,8 @@ if(stage===3&&solution.geometry&&progress<chainEnd){
  const before=k?solution.sheets[k-1]:solution.faces[4],after=k<n?solution.sheets[k]:solution.faces[5];
  const leftLabel=k?"SHEET "+k:"LID",rightLabel=k<n?"SHEET "+(k+1):"BASE";
  const w=Math.max(20,Math.min((width-64)/2,(height-155)*.8)),x1=width/2-w-12,x2=width/2+12,y=42;
- outline(before.mat,x1,y,w,w,"#8ce9d4",1,1.1);
- outline(after.mat,x2,y,w,w,"#a5c8dc",1,1.1);
+ tiltedBoard(before.mat,x1+w/2,y+w/2,w,0,"#8ce9d4",.2);
+ tiltedBoard(after.mat,x2+w/2,y+w/2,w,0,"#a5c8dc",.2);
  label(leftLabel,x1+w/2,y+w+14);label(rightLabel,x2+w/2,y+w+14);
  const key=k?before.exit:solution.chain.start;
  // Two magnified complementary edge profiles, calculated from the actual
@@ -252,43 +281,78 @@ if(stage===3&&solution.geometry&&progress<chainEnd){
 }
 if(stage===3&&(splitSheets||solution.geometry))$("canvasLabel").textContent="INTERNAL SHEETS / INSERTION";
 const insertionProgress=stage===3?clamp((progress-chainEnd)/(1-chainEnd)):progress;
-const scale=Math.min(width,height)*.245;
-function project(v){let[x,y,z]=v,ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(pitch),sb=Math.sin(pitch),X=x*ca+z*sa,Z=-x*sa+z*ca,Y=y*cb-Z*sb,D=y*sb+Z*cb;return[width/2+X*scale,height/2+Y*scale,D]}
+// Orthographic 3D scene with thickness, depth-aware translucent faces,
+// and a lid parked beside the opening so a sheet never passes through it.
+const scale=Math.min(width,height)*(stage===3 ? .195:.225);
+function project(v){let[x,y,z]=v,ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(pitch),sb=Math.sin(pitch),X=x*ca+z*sa,Z=-x*sa+z*ca,Y=y*cb-Z*sb,D=y*sb+Z*cb;return[width/2+X*scale,height*(stage===3 ? .57:.45)+Y*scale,D]}
 const maps=[(u,v)=>[u,v,1],(u,v)=>[-u,v,-1],(u,v)=>[-1,v,u],(u,v)=>[1,v,-u],(u,v)=>[u,-1,v],(u,v)=>[u,1,-v]];
-let items=[];
+const normals=[[0,0,1],[0,0,-1],[-1,0,0],[1,0,0],[0,-1,0],[0,1,0]];
+const add3=(a,b,k)=>a.map((v,i)=>v+b[i]*k);
+const items=[],sheetTotal=solution.sheets.length;
+const opening=stage===4?1-ease(progress*(solution.geometry?4:1.8)):1;
+// Side and rear faces approach the matching edges from outside the box,
+// rather than moving through the already assembled panels.
 for(let i=0;i<6;i++){
- 
- let map=maps[i],pos=facePos(i),p=stage===2?ease(progress*1.5-i*.08):1;
- 
- const xy=(u,v)=>{let end=project(map(u,v));if(stage===2&&i===4){let a=project([u,-1.9,v]);return [mix(pos.x+(u+1)*pos.s/2,a[0],p),mix(pos.y+(v+1)*pos.s/2,a[1],p),a[2]]}
- if(stage===3&&i===4)return project([u,-1.9,v]);
- if(stage===4&&i===4){end=project([u,mix(-1.9,-1,ease(progress*(solution.geometry?4:1.8))),v]);return end}
- return [mix(pos.x+(u+1)*pos.s/2,end[0],p),mix(pos.y+(v+1)*pos.s/2,end[1],p),end[2]]};
- items.push({kind:"face",xy,d:project(map(0,0))[2],color:colors[i],i,mat:solution.faces[i].mat});
+ const map=maps[i],normal=normals[i],pos=facePos(i);
+ const p=stage===2?ease((progress-i*.055)/.725):1;
+ const depart=stage===2?(1-p)*.9:0;
+ function world(u,v,depth=0){
+  let a=add3(map(u,v),normal,depth+depart);
+  if(i===4){a[0]+=opening*1.36;a[1]-=opening*.55;a[2]-=opening*.36}
+  return a
+ }
+ function xy(u,v,depth=0){
+  const a=project(world(u,v,depth));
+  if(stage!==2)return a;
+  const b=[pos.x+pos.s/2+u*pos.s/2+v*pos.s*.08,pos.y+pos.s/2+v*pos.s*.42+depth*pos.s*.25,a[2]];
+  return [mix(b[0],a[0],p),mix(b[1],a[1],p),a[2]]
+ }
+ const d=project(world(0,0))[2],facing=project(add3([0,0,0],normal,1))[2];
+ items.push({kind:"face",xy,d,facing,color:colors[i],i,mat:solution.faces[i].mat,p});
+}
+// Place one plate at a time above its own slot, then lower it vertically.
+// The remaining plates wait offscreen, keeping the insertion readable.
+if(stage>=3){
+ for(let k=0;k<sheetTotal;k++){
+  const x=-.84+1.68*(k+.5)/sheetTotal,local=stage===3?clamp(insertionProgress*sheetTotal-k):1;
+  if(local<=0)continue;
+  const p=ease(local),lift=(1-p)*2.08;
+  const map=(u,v,depth=0)=>[x+depth,v*.91-lift,u*.91],xy=(u,v,depth=0)=>project(map(u,v,depth));
+  items.push({kind:"sheet",xy,d:project(map(0,0))[2],s:solution.sheets[k],index:k,p,local})
+ }
 }
 if(stage>=3){
- const sheets=solution.sheets;
- for(let k=0;k<sheets.length;k++){
-  let x=-.91+1.82*(k+.5)/sheets.length;
-  let p=stage===3?ease(insertionProgress*1.7-(k/Math.max(1,sheets.length-1))*.7):1;
-  if(stage===3&&p<=0)continue;
-  let map=(u,v)=>[x,v*(solution.geometry ? .92 : 1)-(1-p)*2.4,u*(solution.geometry ? .92 : 1)],xy=(u,v)=>project(map(u,v));
-  items.push({kind:"sheet",xy,d:project(map(0,0))[2],s:sheets[k],index:k,p})
+ // The top opening and a target rail guide indicate where the active
+ // sheet is moving. They are visual guides, not extra encoded geometry.
+ const active=items.find(o=>o.kind==="sheet"&&o.p<.999);
+ if(active){
+  const x=-.84+1.68*(active.index+.5)/sheetTotal;
+  const a=project([x,-1.015,-.92]),b=project([x,-1.015,.92]);
+  ctx.save();ctx.strokeStyle="#91edcf";ctx.lineWidth=2;ctx.setLineDash([4,4]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.stroke();ctx.setLineDash([]);
+  const A=project([x,-1.8,1.06]),B=project([x,-.95,1.06]);ctx.beginPath();ctx.moveTo(A[0],A[1]);ctx.lineTo(B[0],B[1]);ctx.stroke();
+  const ang=Math.atan2(B[1]-A[1],B[0]-A[0]);ctx.beginPath();ctx.moveTo(B[0]-9*Math.cos(ang-.45),B[1]-9*Math.sin(ang-.45));ctx.lineTo(B[0],B[1]);ctx.lineTo(B[0]-9*Math.cos(ang+.45),B[1]-9*Math.sin(ang+.45));ctx.stroke();ctx.restore()
  }
 }
 items.sort((a,b)=>a.d-b.d);
 for(const it of items){
- 
  if(it.kind==="face"){
   const f=solution.faces[it.i],step=2/32;
+  // Near-side faces are translucent so the inserted layers remain visible.
+  const opacity=it.facing>.05?(stage===2 ? .23:.075):.28;
   for(let j=0;j<4;j++){
-   const t=f.tiles[j],ox=(j%2)*16-1,oy=Math.floor(j/2)*16-1;
-   strokeContours(t.mat,(x,y)=>it.xy((ox+x)*step-1,(oy+y)*step-1),it.color+"d9",1,.9)
+   const t=f.tiles[j],ox=(j%2)*16-1,oy=(j>>1)*16-1;
+   const front=(x,y)=>it.xy((ox+x)*step-1,(oy+y)*step-1,.025);
+   const back=(x,y)=>it.xy((ox+x)*step-1,(oy+y)*step-1,-.025);
+   solidBoard(t.mat,front,back,it.color,opacity);
   }
  }else{
   const half=it.s.mat.length/2;
-  strokeContours(it.s.mat,(x,y)=>it.xy(x/half-1,y/half-1),"#68bcae99",1,.6);
+  const front=(x,y)=>it.xy(x/half-1,y/half-1,.012);
+  const back=(x,y)=>it.xy(x/half-1,y/half-1,-.012);
+  const active=stage===3&&it.p<.999;
+  solidBoard(it.s.mat,front,back,active?"#b2ffe6":"#68bcae",active ? .38:Math.max(.035,.17-Math.min(.13,sheetTotal*.004)));
   let glow=stage===4?ease((progress-.24)*1.5):0;
+  if(stage===3&&it.local>.86&&it.local<1){glow=(1-it.local)*3}
   for(const [x,y] of it.s.holes){
    let p=it.xy((x+.5)/half-1,(y+.5)/half-1);
    if(glow<=0)continue;ctx.beginPath();ctx.fillStyle="rgba(116,255,216,"+(.15+glow*.7)+")";ctx.arc(p[0],p[1],1.25+glow*.65,0,Math.PI*2);ctx.fill();
@@ -296,6 +360,7 @@ for(const it of items){
   }
  }
 }
+if(stage===2){label(progress<.97?"ALIGNING COMPLEMENTARY EDGES":"OPEN FRAME / READY FOR INSERTION",width/2,height-14)}
 if(stage===4&&solution.geometry){
  const pp=clamp((progress-.25)/.65),n=solution.readings.length;
  const i=Math.min(n-1,Math.floor(pp*n)),reading=solution.readings[i];
