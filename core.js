@@ -1,4 +1,4 @@
-// GeoCipher v1 — geometry-only document codec
+// GeoCipher v1.1 — geometry-only document codec
 globalThis.GeoCipher = (function coreFactory(){
 const N=30,T=16,P=18,MAX=128,types=["text","url","program"];
 const fail=s=>{throw Error(s)},mat=(n,v=0)=>Array.from({length:n},()=>Array(n).fill(v)),rot=m=>m[0].map((_,x)=>m.map(r=>r[x]).reverse()),rots=m=>[m,rot(m),rot(rot(m)),rot(rot(rot(m)))];
@@ -22,10 +22,75 @@ function solve(pieces){let faces=solveFaces(pieces.filter(m=>m.length===18)),she
 const CORPUS=["The following report examines the behavior of coupled systems under changing boundary conditions. The measurements are interpreted as observations rather than direct evidence of a particular physical mechanism. A consistent description requires the separation of experimental assumptions from the quantities that are actually recorded.","The theoretical framework considers the relationship between energy transport, material response, and the stability of a controlled environment. Each section develops an independent model and describes the conditions under which its conclusions may no longer apply. The objective is to establish a reproducible method of analysis.","A comparative investigation is proposed to evaluate the sensitivity of the model to variations in initial parameters. The results should be considered in the context of uncertainty, instrument resolution, and the limitations of the available computational resources.","Future work will examine alternative representations of the same experimental system. Geometrical methods may provide a convenient means of organizing information while preserving the distinction between measured quantities and their interpretation. This is a fictional research narrative prepared for a demonstration."];
 const clean=s=>s.normalize("NFKD").replace(/[^\x20-\x7e]/g," ").replace(/\s+/g," ").trim(),esc=s=>s.replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
 const xs=[24,311],ys=[748,392],dy=10;
-function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES"){let source=(clean(cover||"")||CORPUS.join(" "))+" ",pos=0,next=()=>source[pos++%source.length]+source[pos++%source.length],pages=[],safe=clean(title).slice(0,85)||"RESEARCH NOTES";
-const tx=(x,y,s,z=7)=>`BT /F1 ${z} Tf 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${esc(s)}) Tj ET\n`;
-for(let i=0;i<pieces.length;i+=4){let content=tx(24,810,safe,11)+tx(24,795,"Fictional technical document / GeoCipher v1",8);for(let j=0;j<4&&i+j<pieces.length;j++){let m=pieces[i+j];for(let y=0;y<m.length;y++)content+=tx(xs[j%2],ys[j>>1]-y*dy,m[y].map(v=>v?next():"  ").join(""))}content+=tx(24,30,"Research notes  |  "+(pages.length+1),8);pages.push(content)}
-let o=[null,"<< /Type /Catalog /Pages 2 0 R >>","","<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>"],ids=[];for(let s of pages){let i=o.length;ids.push(i);o.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${i+1} 0 R >>`,`<< /Length ${s.length} >>\nstream\n${s}endstream`)}o[2]=`<< /Type /Pages /Count ${ids.length} /Kids [${ids.map(i=>i+" 0 R").join(" ")}] >>`;let out="%PDF-1.4\n",offset=[0];for(let i=1;i<o.length;i++){offset.push(out.length);out+=i+" 0 obj\n"+o[i]+"\nendobj\n"}let start=out.length;out+=`xref\n0 ${o.length}\n0000000000 65535 f \n`+offset.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+`trailer\n<< /Size ${o.length} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;return utf8(out)}
-function parsePDF(bytes){if(bytes.byteLength>15e6)fail("PDFが大きすぎます");let s=ascii(bytes),pieces=[];if(!s.startsWith("%PDF-"))fail("PDFではありません");for(let p of s.matchAll(/(?:^|\n)stream\r?\n([\s\S]*?)\r?\nendstream/g)){let grids=Array.from({length:4},()=>mat(30));for(let m of p[1].matchAll(/BT \/F1 7 Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g)){let x=+m[1],y=+m[2],t=m[3].replace(/\\([\\()])/g,"$1");for(let c=0;c<2;c++)for(let r=0;r<2;r++){let yy=(ys[r]-y)/dy;if(Math.abs(x-xs[c])>.01||!Number.isInteger(yy)||yy<0||yy>=30)continue;if(t.length>60)fail("格子外の文字があります");for(let i=0;i<t.length;i++)if(t[i]!==" ")grids[r*2+c][yy][i>>1]=1}}for(let m of grids){if(!m.some(r=>r.some(Boolean)))continue;let big=m.some((r,y)=>r.some((v,x)=>v&&(x>=18||y>=18)));pieces.push(big?m:m.slice(0,18).map(r=>r.slice(0,18)))}}if(pieces.length<25||pieces.length>152)fail("GeoCipher v1の文字配置が見つかりません");return pieces}
+// v1.1: one piece per page, with a consistent editorial layout.
+// The body is the only carrier. Header/footer are not consulted by the decoder.
+const layout=n=>n===18?{x:111.2,y:667,dy:21,size:11.5,chars:3}:{x:108.5,y:710,dy:17,size:10.5,chars:2};
+const headings=["Research context","Model assumptions","Analytical framework","Boundary conditions","Experimental design","Observational methods","Parameter sensitivity","Interpretation","Validation and limitations","Further investigation"];
+function makeCover(cover){
+ let src=clean(cover||"");
+ if(!src){
+ const subjects=["The analytical model","The proposed framework","The observation protocol","The computational analysis","The experimental design","The comparative study","The reference system","The numerical procedure","The measurement process","The theoretical description"];
+ const verbs=["examines the relationship between","provides a basis for comparing","is used to evaluate","considers the influence of","establishes a method for assessing"];
+ const objects=["energy transport and material stability","the initial conditions and the measured response","the observed fluctuations and the reference state","the boundary conditions and the resulting uncertainty","the behavior of the system under controlled conditions"];
+ const tails=["The interpretation remains conditional on the assumptions specified for the model.","The analysis distinguishes the measured quantities from the parameters used to describe them.","A comparison with independent observations is necessary before drawing general conclusions.","The limitations of the procedure should be considered in any subsequent investigation."];
+ let paragraphs=CORPUS.slice();
+ for(let i=0;i<120;i++)paragraphs.push(subjects[i%10]+" "+verbs[Math.floor(i/10)%5]+" "+objects[(i*3+Math.floor(i/5))%5]+". "+tails[(i+Math.floor(i/10))%4]);
+ src=paragraphs.join(" ");
+ }
+ return (src+" ").repeat(2);
+}
+function pdf(pieces,cover,title="GEOMETRIC SYSTEMS / RESEARCH NOTES"){
+ let source=makeCover(cover),pos=0,pages=[],safe=clean(title).slice(0,72)||"RESEARCH NOTES";
+ const take=(n)=>{let s="";for(let i=0;i<n;i++)s+=source[pos++%source.length];return s};
+ // Keep the next word together when a natural break fits at the end of a row.
+ // A cell may contain a normal word space, but never consist solely of spaces.
+ function line(row,k){
+ let count=row.reduce((a,b)=>a+b,0)*k,raw=take(count);
+ let last=raw.lastIndexOf(" ");
+ if(count>8&&raw[count-1]!==" "&&source[pos%source.length]!==" "&&last>=count-3&&last>0){
+   let tail=count-last-1;pos-=tail;raw=raw.slice(0,last+1)+" ".repeat(tail);
+ }
+ // Preserve each occupied cell even when a line has trailing justification spaces.
+ // Consume following visible text if a cell would otherwise be empty.
+ let at=0,out="";
+ for(let v of row){if(!v){out+=" ".repeat(k);continue}
+   let cell=raw.slice(at,at+k);at+=k;
+   if(!cell.trim()){let c=" ";while(c===" ")c=take(1);cell=c+" ".repeat(k-1)}
+   out+=cell;
+ }return out;
+ }
+ const tx=(font,z,x,y,s)=>"BT /"+font+" "+z+" Tf 1 0 0 1 "+x.toFixed(2)+" "+y.toFixed(2)+" Tm ("+esc(s)+") Tj ET\n";
+ const rule=(x1,y,x2)=>"0.72 0.75 0.77 RG 0.5 w "+x1+" "+y+" m "+x2+" "+y+" l S\n";
+ for(let i=0;i<pieces.length;i++){
+  let m=pieces[i],l=layout(m.length),chapter=headings[i%headings.length];
+  let s="0.15 0.20 0.24 rg\n"+tx("F3",9,72,794,"RESEARCH NOTES  /  WORKING PAPER")+tx("F3",9,478,794,String(i+1).padStart(3,"0"))+rule(72,781,523);
+  s+=tx("F2",17,72,751,safe.length>55?safe.slice(0,52)+"...":safe);
+  s+=tx("F4",12,72,728,chapter)+"0.12 0.12 0.12 rg\n";
+  if(m.length===18)s+=tx("F4",10,72,700,"This section records the assumptions and observations relevant to the analysis.");
+  for(let y=0;y<m.length;y++)s+=tx("F1",l.size,l.x,l.y-y*l.dy,line(m[y],l.chars));
+  s+=rule(72,70,523)+"0.32 0.37 0.40 rg\n"+tx("F3",8,72,54,"Fictional research document | For demonstration only")+tx("F3",8,475,54,(i+1)+" / "+pieces.length);
+  pages.push(s);
+ }
+ let o=[null,"<< /Type /Catalog /Pages 2 0 R >>","","<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>","<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>","<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>"],ids=[];
+ for(let s of pages){let i=o.length;ids.push(i);o.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents "+(i+1)+" 0 R >>","<< /Length "+s.length+" >>\nstream\n"+s+"endstream")}
+ o[2]="<< /Type /Pages /Count "+ids.length+" /Kids ["+ids.map(i=>i+" 0 R").join(" ")+"] >>";
+ let out="%PDF-1.4\n",offset=[0];for(let i=1;i<o.length;i++){offset.push(out.length);out+=i+" 0 obj\n"+o[i]+"\nendobj\n"}let xref=out.length;out+="xref\n0 "+o.length+"\n0000000000 65535 f \n"+offset.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+o.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";return utf8(out)
+}
+function parsePageV11(s){
+ let candidates=[];
+ for(let n of [18,30]){
+  const l=layout(n),m=mat(n),seen=new Set();
+  for(let v of s.matchAll(/BT \/F1 ([\d.]+) Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g)){
+   if(+v[1]!==l.size||Math.abs(+v[2]-l.x)>.01)continue;
+   let y=(l.y- +v[3])/l.dy;if(!Number.isInteger(y)||y<0||y>=n||seen.has(y))fail("PDFの行配置が不正です");
+   let t=v[4].replace(/\\([\\()])/g,"$1");if(t.length!==n*l.chars)fail("PDFの行幅が不正です");
+   seen.add(y);for(let x=0;x<n;x++)m[y][x]=t.slice(x*l.chars,(x+1)*l.chars).trim()?1:0;
+  }
+  if(seen.size){if(seen.size!==n)fail("PDFの行が不足しています");candidates.push(m)}
+ }
+ if(candidates.length>1)fail("1ページに複数のピースがあります");
+ return candidates[0]||null;
+}
+function parsePDF(bytes){if(bytes.byteLength>15e6)fail("PDFが大きすぎます");let s=ascii(bytes),pieces=[];if(!s.startsWith("%PDF-"))fail("PDFではありません");for(let p of s.matchAll(/(?:^|\n)stream\r?\n([\s\S]*?)\r?\nendstream/g)){let single=parsePageV11(p[1]);if(single){pieces.push(single);continue}let grids=Array.from({length:4},()=>mat(30));for(let m of p[1].matchAll(/BT \/F1 7 Tf 1 0 0 1 ([\d.]+) ([\d.]+) Tm \(((?:\\.|[^\\)])*)\) Tj ET/g)){let x=+m[1],y=+m[2],t=m[3].replace(/\\([\\()])/g,"$1");for(let c=0;c<2;c++)for(let r=0;r<2;r++){let yy=(ys[r]-y)/dy;if(Math.abs(x-xs[c])>.01||!Number.isInteger(yy)||yy<0||yy>=30)continue;if(t.length>60)fail("格子外の文字があります");for(let i=0;i<t.length;i++)if(t[i]!==" ")grids[r*2+c][yy][i>>1]=1}}for(let m of grids){if(!m.some(r=>r.some(Boolean)))continue;let big=m.some((r,y)=>r.some((v,x)=>v&&(x>=18||y>=18)));pieces.push(big?m:m.slice(0,18).map(r=>r.slice(0,18)))}}if(pieces.length<25||pieces.length>152)fail("GeoCipher v1の文字配置が見つかりません");return pieces}
 return{generate,solve,pdf,parsePDF,rot,rots,crc,utf8,CORPUS}
 })();
