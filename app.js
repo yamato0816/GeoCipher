@@ -133,11 +133,14 @@ function solidBoard(m,front,back,color,opacity=.25){
  // wireframe character. Every interior hole stays open.
  surface(m,back,color,opacity*.45,false);
  ctx.save();ctx.globalAlpha*=Math.min(.85,opacity*1.8);ctx.fillStyle="#38545b";
+ // Batch side faces into a single path per board instead of one draw call
+ // per grid edge. This matters when dozens of internal plates are visible.
+ ctx.beginPath();
  for(const loop of getContours(m))for(let i=1;i<loop.length;i++){
   const a=front(...loop[i-1]),b=front(...loop[i]),c=back(...loop[i]),d=back(...loop[i-1]);
-  ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.lineTo(d[0],d[1]);ctx.closePath();ctx.fill()
+  ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(c[0],c[1]);ctx.lineTo(d[0],d[1]);ctx.closePath()
  }
- ctx.restore();
+ ctx.fill();ctx.restore();
  surface(m,front,color,opacity,false);strokeContours(m,front,color,1,1.05);
 }
 function tiltedBoard(m,x,y,s,angle,color,opacity=.22){
@@ -283,8 +286,8 @@ if(stage===3&&(splitSheets||solution.geometry))$("canvasLabel").textContent="INT
 const insertionProgress=stage===3?clamp((progress-chainEnd)/(1-chainEnd)):progress;
 // Orthographic 3D scene with thickness, depth-aware translucent faces,
 // and a lid parked beside the opening so a sheet never passes through it.
-const scale=Math.min(width,height)*(stage===3 ? .195:.225);
-function project(v){let[x,y,z]=v,ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(pitch),sb=Math.sin(pitch),X=x*ca+z*sa,Z=-x*sa+z*ca,Y=y*cb-Z*sb,D=y*sb+Z*cb;return[width/2+X*scale,height*(stage===3 ? .57:.45)+Y*scale,D]}
+const scale=Math.min(width/5.9,height*(stage===3 ? .195:.225));
+function project(v){let[x,y,z]=v,ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(pitch),sb=Math.sin(pitch),X=x*ca+z*sa,Z=-x*sa+z*ca,Y=y*cb-Z*sb,D=y*sb+Z*cb;return[width/2+(X-.30*opening)*scale,height*(stage===3 ? .57:.45)+Y*scale,D]}
 const maps=[(u,v)=>[u,v,1],(u,v)=>[-u,v,-1],(u,v)=>[-1,v,u],(u,v)=>[1,v,-u],(u,v)=>[u,-1,v],(u,v)=>[u,1,-v]];
 const normals=[[0,0,1],[0,0,-1],[-1,0,0],[1,0,0],[0,-1,0],[0,1,0]];
 const add3=(a,b,k)=>a.map((v,i)=>v+b[i]*k);
@@ -298,7 +301,7 @@ for(let i=0;i<6;i++){
  const depart=stage===2?(1-p)*.9:0;
  function world(u,v,depth=0){
   let a=add3(map(u,v),normal,depth+depart);
-  if(i===4){a[0]+=opening*1.36;a[1]-=opening*.55;a[2]-=opening*.36}
+  if(i===4){a[0]+=opening*2.16;a[1]-=opening*.45;a[2]-=opening*.10}
   return a
  }
  function xy(u,v,depth=0){
