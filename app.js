@@ -29,15 +29,15 @@ function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
 function reset(){stop();if(renderer)renderer.reset();$("saveModel").disabled=true;progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
 function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);$("saveModel").disabled=false;const groups=new Map();for(const m of pieces){let v=previews.get(m);if(!groups.has(v.page))groups.set(v.page,[]);groups.get(v.page).push(m)}pageGroups=[...groups.values()];decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;$("traceReplay").disabled=false;setStage(0);if(auto)play()}
-function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文書の全ページを順番に表示し、該当する本文の外周と穴をなぞって切り出します。符号化された本文だけを抽出し、元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。",solution.geometry?"6面の12辺を相補的な輪郭で照合し、立方体を構成します。蓋は開いたままです。":"6面が立体に移動します。上面は挿入口として開いたままです。",solution.socket?"板の左右の突起が前後の外壁の穴に一致する位置を探索し、板を挿入して外壁をはめ込みます。":solution.geometry?"内部ピースの接合境界を照合し、蓋から底へ連続する凹凸から順番を決めます。":"分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。",solution.direct?"外壁と内部板の穴の絶対位置を直接読み取ります。相対座標の計算は不要です。":solution.geometry?"旧形式の基準空洞と内部空洞の位置差を読み、データを復元します。":"空洞の座標からデータを復元。ドラッグで回転できます。"][n];
+function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["最初の1ページだけ外周と穴をなぞり、残りのページは一斉に輪郭を抽出して一覧表示します。元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。",solution.geometry?"6面の12辺を相補的な輪郭で照合し、立方体を構成します。蓋は開いたままです。":"6面が立体に移動します。上面は挿入口として開いたままです。",solution.socket?"板の左右の突起が前後の外壁の穴に一致する位置を探索し、板を挿入して外壁をはめ込みます。":solution.geometry?"内部ピースの接合境界を照合し、蓋から底へ連続する凹凸から順番を決めます。":"分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。",solution.direct?"外壁と内部板の穴の絶対位置を直接読み取ります。相対座標の計算は不要です。":solution.geometry?"旧形式の基準空洞と内部空洞の位置差を読み、データを復元します。":"空洞の座標からデータを復元。ドラッグで回転できます。"][n];
 let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS",solution.geometry?"[ OK ] 12 CUBE EDGES MATCHED":"[ OK ] FRAME ORIENTATION RESOLVED",solution.socket?"[ OK ] "+solution.mounts.length+" UNIQUE WALL SLOTS / "+solution.sheets.length+" SHEETS / "+(solution.mounts.length*6)+" TAB CELLS":solution.geometry?"[ OK ] "+solution.chain.links+" PROFILE LINKS / "+solution.sheets.length+" SHEETS":"[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS",(solution.direct?"[ OK ] "+solution.outerDataCount+" OUTER DATA HOLES / "+solution.holes+" INTERIOR VOIDS / DIRECT READ\n":solution.geometry?"[ OK ] 96 SURFACE REFERENCES / "+solution.holes+" INTERIOR VOIDS\n":"")+"[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
-const batchSize=4,batchMs=1900,settleMs=850;
-function traceDuration(){return Math.ceil(pageGroups.length/batchSize)*batchMs+settleMs}
+const traceMs=2500,overviewMs=1700;
+function traceDuration(){return traceMs+overviewMs}
 function play(){
  if(!solution)return;stop();
  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(4);return}
- const durations=[traceDuration(),2300,2700,solution.geometry?Math.max(11000,Math.min(40000,solution.sheets.length*650+6000)):Math.max(6500,solution.sheets.length*450+2500),solution.geometry?5500:1600],total=durations.reduce((a,b)=>a+b,0);
+ const durations=[traceDuration(),2400,2800,solution.sheets.some(s=>s.parts)?6500:4700,3600],total=durations.reduce((a,b)=>a+b,0);
  let start=null,last=-1;
  function frame(now){if(start===null)start=now;let elapsed=Math.min(now-start,total),n=0;while(n<4&&elapsed>=durations[n])elapsed-=durations[n++];
  let p=Math.min(1,elapsed/durations[n]);if(n!==last){setStage(n,p);last=n}else{progress=p;draw()}
@@ -146,72 +146,53 @@ function facePos(i){let cols=width<450?2:3,rows=Math.ceil(6/cols),s=Math.min((wi
 function label(t,x,y){ctx.font="10px monospace";ctx.fillStyle="#91aeb8";ctx.textAlign="center";ctx.fillText(t,x,y)}
 function rotationOf(original,target){let variants=C.rots(original);return variants.findIndex(m=>m.every((r,y)=>r.every((v,x)=>v===target[y][x])))}
 if(stage===0){
- const scanMs=Math.ceil(pageGroups.length/batchSize)*batchMs,elapsed=progress*(scanMs+settleMs);
- const settling=elapsed>=scanMs,settle=settling?ease((elapsed-scanMs)/settleMs):0;
- const batch=Math.min(Math.ceil(pageGroups.length/batchSize)-1,Math.floor(elapsed/batchMs));
- const local=settling?1:clamp((elapsed-batch*batchMs)/batchMs);
- const groups=pageGroups.slice(batch*batchSize,(batch+1)*batchSize);
- const trayTop=height*.69,trayH=height-trayTop-22;
- const active=new Map(),done=new Set(pageGroups.slice(0,batch*batchSize).flat());
- const displayCount=groups.length,sourcePages=groups.map(g=>previews.get(g[0]));
- const totalWidth=sourcePages.reduce((n,p)=>n+p.pageWidth,0),maxHeight=Math.max(...sourcePages.map(p=>p.pageHeight));
- const pageScale=Math.max(.01,Math.min((width-20-(displayCount-1)*8)/totalWidth,(trayTop-58)/maxHeight));
- const startX=(width-totalWidth*pageScale-(displayCount-1)*8)/2;
- const pageY=37;
- function slot(m){const i=orderedIndex.get(m),a=gridPos(i,trayTop,trayH),b=scattered(i);return{x:mix(a.x,b.x,settle),y:mix(a.y,b.y,settle),s:mix(a.s,b.s,settle)}}
+ const elapsed=progress*traceDuration(),overview=elapsed>=traceMs;
  function maskPath(m,x,y,w,h){
-  ctx.beginPath();for(const loop of getContours(m)){loop.forEach(([u,v],i)=>{let X=x+u*w/m.length,Y=y+v*h/m.length;if(i)ctx.lineTo(X,Y);else ctx.moveTo(X,Y)});ctx.closePath()}
+  ctx.beginPath();
+  for(const loop of getContours(m)){loop.forEach(([u,v],i)=>{let X=x+u*w/m.length,Y=y+v*h/m.length;if(i)ctx.lineTo(X,Y);else ctx.moveTo(X,Y)});ctx.closePath()}
  }
- // First draw all complete source pages in document order, including their
- // headers, footers, and non-carrier text.
- groups.forEach((group,j)=>{
-  let page=sourcePages[j],pageW=page.pageWidth*pageScale,pageH=page.pageHeight*pageScale,x=startX+sourcePages.slice(0,j).reduce((n,p)=>n+p.pageWidth*pageScale+8,0),y=pageY;
-  ctx.save();ctx.globalAlpha=1-settle;
-  documentText(page,x,y,pageScale,pageScale);
+ if(!overview){
+  const group=pageGroups[0],page=previews.get(group[0]),p=clamp(elapsed/traceMs);
+  // Keep the first document large and stationary; trace once, then hold.
+  const scale=Math.min((width-44)/page.pageWidth,(height-100)/page.pageHeight),pw=page.pageWidth*scale,ph=page.pageHeight*scale,x=(width-pw)/2,y=34;
+  documentText(page,x,y,scale,scale);
+  const trace=ease((p-.08)/.50),cut=ease((p-.70)/.17);
   for(const m of group){
-   let v=previews.get(m),b=v.box;
-   let sx=x+b.x*pageScale,sy=y+b.y*pageScale,sw=b.w*pageScale,sh=b.h*pageScale;
-   let delay=j*.035,trace=ease((local-.10-delay)/.40),cut=ease((local-.60-delay)/.24);
-   const color=C.isOuter(m)?"#a5c8dc":"#8ce9d4";
-   // Remove just the traced text region from the preview when it is cut.
-   // Non-carrier text and holes are untouched; the source PDF is not edited.
+   const v=previews.get(m),b=v.box,sx=x+b.x*scale,sy=y+b.y*scale,sw=b.w*scale,sh=b.h*scale;
    if(cut>0){
-    ctx.save();ctx.globalAlpha*=Math.min(1,cut*6);maskPath(m,sx,sy,sw,sh);ctx.fillStyle="#f9f8f4";ctx.fill("evenodd");ctx.restore();
-    ctx.save();ctx.setLineDash([2,2]);outline(m,sx,sy,sw,sh,"#839a99",1,.7);ctx.restore()
-   }else if(trace>0){
-    outline(m,sx,sy,sw,sh,"#087d72",trace,1.2,true);
-    ctx.save();ctx.shadowColor="#22e9c3";ctx.shadowBlur=4;outline(m,sx,sy,sw,sh,"#35e9be",trace,.85,true);ctx.restore()
+    ctx.save();ctx.globalAlpha=cut*.10;maskPath(m,sx,sy,sw,sh);ctx.fillStyle="#0c8a73";ctx.fill("evenodd");ctx.restore()
    }
-   active.set(m,{v,sx,sy,sw,sh,cut,trace,color})
+   outline(m,sx,sy,sw,sh,"#087d72",trace,1.5,trace<1);
   }
-  ctx.restore();
-  if(!settling)label("P."+String(page.page).padStart(3,"0"),x+pageW/2,y+pageH+13)
- });
- // Collected pieces stay visible; no 36-piece cap.
- for(const m of ordered){
-  let target=slot(m),a=active.get(m);
-  if(settling||done.has(m)||a?.cut>=1){
-   outline(m,target.x-target.s/2,target.y-target.s/2,target.s,target.s,C.isOuter(m)?"#a5c8dc":"#8ce9d4",1,1.05);
-   continue
+  $("canvasLabel").textContent="DOCUMENT / FIRST PAGE";
+  label("P."+String(page.page).padStart(3,"0")+" / "+pageGroups.length+" · "+(trace<1?"TRACING CONTOUR":"CONTOUR EXTRACTED"),width/2,height-33);
+  label("REMAINING PAGES ARE PROCESSED TOGETHER",width/2,height-15);
+  return
+ }
+ // One simultaneous reveal, in original PDF page order. All carrier pages
+ // remain on screen. Dense documents use geometric thumbnails, not a
+ // succession of hundreds of animated pages.
+ const p=ease((elapsed-traceMs)/460),n=pageGroups.length;
+ const areaW=width-24,areaH=height-80;
+ const cols=Math.max(1,Math.min(n,Math.ceil(Math.sqrt(n*areaW/Math.max(areaH,1))))),rows=Math.ceil(n/cols);
+ const cell=Math.max(.1,Math.min(areaW/cols,areaH/rows)),pad=Math.min(5,cell*.09);
+ const x0=(width-cols*cell)/2,y0=34+(areaH-rows*cell)/2;
+ ctx.save();ctx.globalAlpha=.2+.8*p;
+ for(let i=0;i<n;i++){
+  const group=pageGroups[i],page=previews.get(group[0]),px=x0+(i%cols)*cell+pad,py=y0+Math.floor(i/cols)*cell+pad;
+  const avail=cell-2*pad,sc=Math.min(avail/page.pageWidth,avail/page.pageHeight),pw=page.pageWidth*sc,ph=page.pageHeight*sc,x=px+(avail-pw)/2,y=py+(avail-ph)/2;
+  ctx.fillStyle="#eff0ea";ctx.fillRect(x,y,pw,ph);
+  if(cell>=76)documentText(page,x,y,sc,sc);
+  for(const m of group){
+   const v=previews.get(m),b=v.box,sx=x+b.x*sc,sy=y+b.y*sc,sw=b.w*sc,sh=b.h*sc;
+   ctx.save();maskPath(m,sx,sy,sw,sh);ctx.fillStyle=C.isOuter(m)?"#5d899e":"#58a895";ctx.globalAlpha*=cell>=76?.20:.78;ctx.fill("evenodd");ctx.restore();
+   if(cell>=22)outline(m,sx,sy,sw,sh,C.isOuter(m)?"#436b80":"#287e6e",1,Math.max(.35,Math.min(.8,cell/55)));
   }
-  if(!a||a.cut<=0)continue;
-  // The very same text and geometry travel out of their source page.
-  let t=a.cut,w=mix(a.sw,target.s,t),h=mix(a.sh,target.s,t);
-  let x=mix(a.sx,target.x-target.s/2,t),y=mix(a.sy,target.y-target.s/2,t)-Math.sin(Math.PI*t)*18;
-  let b=a.v.box,scaleX=w/b.w,scaleY=h/b.h;
-  ctx.save();maskPath(m,x,y,w,h);ctx.clip("evenodd");
-  documentText(a.v,x-b.x*scaleX,y-b.y*scaleY,scaleX,scaleY,1-ease((t-.15)/.6),true);ctx.restore();
-  outline(m,x,y,w,h,a.color,1,1.35)
  }
- if(!settling){
-  ctx.strokeStyle="#344a53";ctx.beginPath();ctx.moveTo(12,trayTop-4);ctx.lineTo(width-12,trayTop-4);ctx.stroke()
- }
- const traced=settling?pieces.length:done.size+[...active.values()].filter(a=>a.trace>=1).length;
- const extracted=settling?pieces.length:done.size+[...active.values()].filter(a=>a.cut>=1).length;
- const pagesDone=settling?pageGroups.length:batch*batchSize+groups.filter(g=>g.every(m=>active.get(m).cut>=1)).length;
- const status=settling?"OUTLINES / "+pieces.length+" PIECES READY":local<.1?"READING DOCUMENT":local<.60?"TRACING TEXT BOUNDARIES":"CUTTING OUT TEXT REGIONS";
- label(status,width/2,height-26);label("PAGES "+pagesDone+"/"+pageGroups.length+"  ·  TRACED "+traced+"/"+pieces.length+"  ·  CUT "+extracted+"/"+pieces.length,width/2,height-10);
- $("canvasLabel").textContent="DOCUMENT / "+(settling?"EXTRACTION COMPLETE":"PAGE "+groups.map(g=>previews.get(g[0]).page).join(", "));
+ ctx.restore();
+ $("canvasLabel").textContent="DOCUMENT / ALL PAGES";
+ label(pageGroups.length+" / "+pageGroups.length+" PAGES · "+pieces.length+" PIECES",width/2,height-27);
+ label("ALL CONTOURS EXTRACTED TOGETHER",width/2,height-12);
  return
 }
 }
