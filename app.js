@@ -8,7 +8,7 @@ function showTab(name){for(const b of document.querySelectorAll("[data-tab]"))b.
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>showTab(b.dataset.tab)));
 const fmt=n=>n.toLocaleString("ja-JP");
 function stats(){
- let n=C.utf8($("payload").value).length,c=$("classic").checked,language=$("coverLanguage").value||"en",q=C.requirements(n,c,language),max=c?13:1591,cover=$("cover").value,count=C.coverCount(cover,language);
+ let n=C.utf8($("payload").value).length,c=$("classic").checked,language=$("coverLanguage").value||"en",q=C.requirements(n,c,language,$("splitSheets").checked),max=c?13:1591,cover=$("cover").value,count=C.coverCount(cover,language);
  $("bytes").textContent=n+" B";$("layers").textContent=q?q.layers:"—";$("pages").textContent=q?q.pages:"—";$("count").textContent=n+" / "+max+" UTF-8バイト";
  $("requiredChars").textContent=q?fmt(q.slots)+" 文字":"—";$("actualChars").textContent=fmt(count)+" 文字";
  $("requiredLabel").textContent=language==="ja"?"必要本文文字数（空白除く）":"推奨本文文字数（空白除く）";
@@ -16,17 +16,17 @@ function stats(){
  let short=q&&count<q.slots,custom=cover.trim().length>0,repeat=$("repeatCover").checked;
  $("coverStatus").textContent=!q?"先に有効な格納データを入力してください。":!custom?"未入力の場合は標準の研究文書で自動補完します。":short?"あと "+fmt(q.slots-count)+" 文字"+(language==="en"?"（安全側の目安）":"")+"。"+(repeat?"不足分は繰り返し補完します。":"繰り返しを許可するか、本文を追加してください。"):count===q.slots?"必要文字数を満たしています。":"必要数を満たしています。余った本文は補足ページに掲載します。";
  $("coverStatus").style.color=custom&&short&&!repeat?"#ffb1a7":"";
- $("generate").disabled=!q||Boolean(custom&&short&&!repeat)||cover.length>250000;
+ $("generate").disabled=!q||Boolean(custom&&short&&!repeat)||cover.length>300000;
 }
 for(const id of ["payload","cover"])$(id).addEventListener("input",stats);
-for(const id of ["classic","repeatCover"])$(id).addEventListener("change",stats);
+for(const id of ["classic","repeatCover","splitSheets"])$(id).addEventListener("change",stats);
 $("coverLanguage").addEventListener("change",stats);stats();
 function save(bytes,name,type="application/pdf"){let u=URL.createObjectURL(new Blob([bytes],{type})),a=document.createElement("a");a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
 function fail(id,e){$(id).textContent=e instanceof Error?e.message:String(e)}
 function stop(){if(timer!==null)cancelAnimationFrame(timer);timer=null}
 function reset(){stop();progress=1;solution=null;pieces=null;previews.clear();contourCache=new WeakMap();pageGroups=[];decoded=false;$("result").hidden=true;$("logs").textContent="";for(const b of document.querySelectorAll("[data-stage]"))b.disabled=true;$("play").disabled=true;$("traceReplay").disabled=true;draw()}
 function load(bytes,auto=true){reset();const doc=C.parseDocument(bytes);pieces=doc.pieces;previews=new Map(pieces.map((m,i)=>[m,doc.previews[i]]));solution=C.solve(pieces);const groups=new Map();for(const m of pieces){let v=previews.get(m);if(!groups.has(v.page))groups.set(v.page,[]);groups.get(v.page).push(m)}pageGroups=[...groups.values()];decoded=true;for(const b of document.querySelectorAll("[data-stage]"))b.disabled=false;$("play").disabled=false;$("traceReplay").disabled=false;setStage(0);if(auto)play()}
-function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文書の全ページを順番に表示し、該当する本文の外周と穴をなぞって切り出します。符号化された本文だけを抽出し、元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。","6面が立体に移動します。上面は挿入口として開いたままです。","切り欠きの順序に従って内部ピースを上から差し込みます。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
+function setStage(n,p=1){stage=n;progress=p;document.querySelectorAll("[data-stage]").forEach(b=>b.classList.toggle("active",+b.dataset.stage===n));$("canvasLabel").textContent=stageNames[n];$("viewHint").textContent=["文書の全ページを順番に表示し、該当する本文の外周と穴をなぞって切り出します。符号化された本文だけを抽出し、元のPDFは変更しません。","凹凸の一致するピースが回転・移動して6面を作ります。","6面が立体に移動します。上面は挿入口として開いたままです。","分割された内部ピースを4枚ずつ復元し、切り欠きの順序に従って上から差し込みます。","空洞の座標からデータを復元。ドラッグで回転できます。"][n];
 let logs=["[ OK ] "+pieces.length+" TEXT REGION CONTOURS EXTRACTED","[ OK ] SIX FACES / COMPLEMENTARY SEAMS","[ OK ] FRAME ORIENTATION RESOLVED","[ OK ] "+solution.sheets.length+" KEYED SHEETS / "+solution.holes+" DATA VOIDS","[ OK ] CRC32 "+solution.crc.toUpperCase()+" VERIFIED"];
 $("logs").textContent=logs.slice(0,n+1).join("\n");$("result").hidden=n!==4||p<1;if(n===4&&p===1)renderResult();draw()}
 const batchSize=4,batchMs=1900,settleMs=850;
@@ -34,7 +34,7 @@ function traceDuration(){return Math.ceil(pageGroups.length/batchSize)*batchMs+s
 function play(){
  if(!solution)return;stop();
  if(window.matchMedia("(prefers-reduced-motion: reduce)").matches){setStage(4);return}
- const durations=[traceDuration(),1850,1550,2250,1100],total=durations.reduce((a,b)=>a+b,0);
+ const durations=[traceDuration(),1850,1550,solution.sheets.some(s=>s.parts)?4850:2250,1100],total=durations.reduce((a,b)=>a+b,0);
  let start=null,last=-1;
  function frame(now){if(start===null)start=now;let elapsed=Math.min(now-start,total),n=0;while(n<4&&elapsed>=durations[n])elapsed-=durations[n++];
  let p=Math.min(1,elapsed/durations[n]);if(n!==last){setStage(n,p);last=n}else{progress=p;draw()}
@@ -50,13 +50,13 @@ function replayTrace(){
 }
 $("traceReplay").addEventListener("click",replayTrace);
 $("play").addEventListener("click",play);document.querySelectorAll("[data-stage]").forEach(b=>b.addEventListener("click",()=>{stop();if(solution)setStage(+b.dataset.stage)}));
-$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked);let b=C.pdf(g.pieces,$("cover").value,"",{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
+$("generate").addEventListener("click",()=>{try{$("encodeError").textContent="";let g=C.generate($("payload").value,$("type").value,$("classic").checked,$("splitSheets").checked);let b=C.pdf(g.pieces,$("cover").value,"",{language:$("coverLanguage").value,strict:!$("repeatCover").checked});load(b,false);generated=b;$("download").disabled=false;$("lastBtn").disabled=false;$("encodeError").textContent="";play()}catch(e){fail("encodeError",e)}});
 $("download").addEventListener("click",()=>generated&&save(generated,"geocipher-research.pdf"));
-async function selectFile(file){if(!file)return;try{if(file.size>15e6)throw Error("PDFは15 MB以下にしてください");selected=new Uint8Array(await file.arrayBuffer());$("filename").textContent=file.name+" / "+Math.ceil(file.size/1024)+" KB";$("decodeBtn").disabled=false;$("decodeError").textContent=""}catch(e){selected=null;$("decodeBtn").disabled=true;fail("decodeError",e)}}
+async function selectFile(file){if(!file)return;try{if(file.size>25e6)throw Error("PDFは25 MB以下にしてください");selected=new Uint8Array(await file.arrayBuffer());$("filename").textContent=file.name+" / "+Math.ceil(file.size/1024)+" KB";$("decodeBtn").disabled=false;$("decodeError").textContent=""}catch(e){selected=null;$("decodeBtn").disabled=true;fail("decodeError",e)}}
 $("file").addEventListener("change",e=>selectFile(e.target.files[0]));for(const e of ["dragenter","dragover"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.add("drag")});for(const e of ["dragleave","drop"])$("drop").addEventListener(e,x=>{x.preventDefault();$("drop").classList.remove("drag")});$("drop").addEventListener("drop",e=>selectFile(e.dataTransfer.files[0]));
 $("decodeBtn").addEventListener("click",()=>{try{$("decodeError").textContent="";if(selected)load(selected)}catch(e){fail("decodeError",e)}});
 $("lastBtn").addEventListener("click",()=>{try{if(generated)load(generated)}catch(e){fail("decodeError",e)}});
-function demoPDF(){if(!demo){const g=C.generate("HELLO VIVANT","text",true);demo=C.pdf(g.pieces,"","THEORETICAL NOTES ON ENERGY SYSTEMS")}return demo}
+function demoPDF(){if(!demo){const g=C.generate("HELLO VIVANT","text",true,true);demo=C.pdf(g.pieces,"","THEORETICAL NOTES ON ENERGY SYSTEMS")}return demo}
 $("demoDownload").addEventListener("click",()=>{try{save(demoPDF(),"research-notes-01.pdf")}catch(e){fail("demoError",e)}});$("demoRun").addEventListener("click",()=>{try{load(demoPDF())}catch(e){fail("demoError",e)}});
 function renderResult(){let d=solution;$("resultMeta").textContent=d.type.toUpperCase()+" / "+d.bytes+" B / CRC32 "+d.crc;$("resultText").textContent=d.text;$("output").hidden=true;$("urlLink").hidden=true;$("urlLink").removeAttribute("href");if(d.type==="url"){try{let u=new URL(d.text);if(["https:","http:"].includes(u.protocol)){$("urlLink").href=u.href;$("urlLink").hidden=false}}catch{}}$("runCode").hidden=d.type!=="program"}
 $("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText(solution.text);$("copy").textContent="コピー済み";setTimeout(()=>$("copy").textContent="コピー",1000)}catch{ $("copy").textContent="コピー不可（文字を選択）"}});
@@ -107,7 +107,7 @@ function draw(){if(!width||!height)return;ctx.clearRect(0,0,width,height);ctx.st
 if(!solution){ctx.fillStyle="#6f929d";ctx.font="13px monospace";ctx.textAlign="center";ctx.fillText("NO GEOMETRY LOADED",width/2,height/2);return}
 const mix=(a,b,t)=>a+(b-a)*t,clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>{t=clamp(t);return t*t*(3-2*t)};
 const outerPieces=pieces.filter(m=>m.length===18);
-const ordered=[...outerPieces,...pieces.filter(m=>m.length===30)];
+const ordered=[...outerPieces,...pieces.filter(m=>m.length!==18)],orderedIndex=new Map(ordered.map((m,i)=>[m,i]));
 function gridPos(i,top,h){
  const n=ordered.length,aspect=Math.max(.2,width/Math.max(h,1));
  let cols=Math.min(n,Math.max(1,Math.ceil(Math.sqrt(n*aspect)))),rows=Math.ceil(n/cols);
@@ -132,7 +132,7 @@ if(stage===0){
  const pageScale=Math.max(.01,Math.min((width-20-(displayCount-1)*8)/totalWidth,(trayTop-58)/maxHeight));
  const startX=(width-totalWidth*pageScale-(displayCount-1)*8)/2;
  const pageY=37;
- function slot(m){const i=ordered.indexOf(m),a=gridPos(i,trayTop,trayH),b=scattered(i);return{x:mix(a.x,b.x,settle),y:mix(a.y,b.y,settle),s:mix(a.s,b.s,settle)}}
+ function slot(m){const i=orderedIndex.get(m),a=gridPos(i,trayTop,trayH),b=scattered(i);return{x:mix(a.x,b.x,settle),y:mix(a.y,b.y,settle),s:mix(a.s,b.s,settle)}}
  function maskPath(m,x,y,w,h){
   ctx.beginPath();for(const loop of getContours(m)){loop.forEach(([u,v],i)=>{let X=x+u*w/m.length,Y=y+v*h/m.length;if(i)ctx.lineTo(X,Y);else ctx.moveTo(X,Y)});ctx.closePath()}
  }
@@ -200,6 +200,34 @@ if(stage===1){
  }
  return
 }
+// Before insertion, animate the four actual page-derived quarters into
+// their original sheet positions. Registration tabs fade out after alignment.
+const splitSheets=solution.sheets.some(s=>s.parts);
+if(stage===3&&splitSheets&&progress<.53){
+ const p=clamp(progress/.53),sheets=solution.sheets,n=sheets.length;
+ const cols=Math.max(1,Math.ceil(Math.sqrt(n*width/Math.max(1,height-60)))),rows=Math.ceil(n/cols);
+ const slot=Math.max(1,Math.min((width-28)/cols,(height-60)/rows)),size=slot*.78;
+ for(let i=0;i<n;i++){
+  const sh=sheets[i],cx=width/2+(i%cols-(cols-1)/2)*slot,cy=32+(height-60-rows*slot)/2+(Math.floor(i/cols)+.5)*slot;
+  if(!sh.parts){outline(sh.mat,cx-size/2,cy-size/2,size,size,"#8ce9d4",1,.85);continue}
+  let t=ease((p-i/Math.max(1,n-1)*.24)/.76),fade=ease((t-.72)/.28);
+  for(const part of sh.parts){
+   const start=scattered(orderedIndex.get(part.source)),q=part.q,step=size/30;
+   const left=cx-size/2+(q&1)*size/2,top=cy-size/2+(q>>1)*size/2;
+   // The registration tab extends two cells above/left of the 15x15 body.
+   const endX=left+6.5*step,endY=top+6.5*step;
+   let angle=part.rotation*Math.PI/2;if(angle>Math.PI)angle-=2*Math.PI;
+   ctx.save();ctx.globalAlpha=1-fade;
+   rotateGrid(part.source,mix(start.x,endX,t),mix(start.y,endY,t),mix(start.s,17*step,t),angle*t,"#8ce9d4");
+   ctx.restore();
+  }
+  ctx.save();ctx.globalAlpha=fade;outline(sh.mat,cx-size/2,cy-size/2,size,size,"#a5f0db",1,1);ctx.restore();
+ }
+ $("canvasLabel").textContent="INTERNAL SHEETS / FOUR-PIECE ASSEMBLY";
+ label("4 PIECES → 1 SHEET  ·  "+n+" SHEETS",width/2,height-12);return
+}
+if(stage===3&&splitSheets)$("canvasLabel").textContent="INTERNAL SHEETS / INSERTION";
+const insertionProgress=stage===3&&splitSheets?clamp((progress-.53)/.47):progress;
 const scale=Math.min(width,height)*.245;
 function project(v){let[x,y,z]=v,ca=Math.cos(yaw),sa=Math.sin(yaw),cb=Math.cos(pitch),sb=Math.sin(pitch),X=x*ca+z*sa,Z=-x*sa+z*ca,Y=y*cb-Z*sb,D=y*sb+Z*cb;return[width/2+X*scale,height/2+Y*scale,D]}
 const maps=[(u,v)=>[u,v,1],(u,v)=>[-u,v,-1],(u,v)=>[-1,v,u],(u,v)=>[1,v,-u],(u,v)=>[u,-1,v],(u,v)=>[u,1,-v]];
@@ -218,7 +246,7 @@ if(stage>=3){
  const sheets=solution.sheets;
  for(let k=0;k<sheets.length;k++){
   let x=-.91+1.82*(k+.5)/sheets.length;
-  let p=stage===3?ease(progress*1.7-(k/Math.max(1,sheets.length-1))*.7):1;
+  let p=stage===3?ease(insertionProgress*1.7-(k/Math.max(1,sheets.length-1))*.7):1;
   if(stage===3&&p<=0)continue;
   let map=(u,v)=>[x,v-(1-p)*2.4,u],xy=(u,v)=>project(map(u,v));
   items.push({kind:"sheet",xy,d:project(map(0,0))[2],s:sheets[k],p})
