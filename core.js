@@ -52,7 +52,7 @@ function sheet(index,c,vs){let m=mat(N,1);m[0][1]=m[0][2]=m[0][4]=0;for(let i=0;
    return {...sheet,parts};
   });
  }
- function generate(s,t="text",classic=false,split=false,geometry=false){if(geometry==="socket")return generateSocket(s,t,classic,split);if(geometry)return generateV2(s,t,classic,split);let p=packet(s,t),ns=Array.from(p).flatMap(b=>[b>>4,b&15]),g=classic?4:25,count=classic?11:Math.ceil(ns.length/g);if(ns.length>count*g||count>MAX)fail(classic?"44穴モードは最大13バイトです":"容量上限です");let pieces=outer();for(let i=0;i<count;i++){let m=sheet(i,classic,ns.slice(i*g,i*g+g));if(split)for(let q=0;q<4;q++)pieces.push(quarter(i,q,m));else pieces.push(m)}return{pieces:shuffle(pieces.map(m=>rots(m)[Math.floor(Math.random()*4)])),bytes:p.length-9,layers:count,holes:count*g,classic}}
+ function generate(s,t="text",classic=false,split=false,geometry=false){if(geometry==="direct")return generateSocket(s,t,classic,split,true);if(geometry==="socket")return generateSocket(s,t,classic,split);if(geometry)return generateV2(s,t,classic,split);let p=packet(s,t),ns=Array.from(p).flatMap(b=>[b>>4,b&15]),g=classic?4:25,count=classic?11:Math.ceil(ns.length/g);if(ns.length>count*g||count>MAX)fail(classic?"44穴モードは最大13バイトです":"容量上限です");let pieces=outer();for(let i=0;i<count;i++){let m=sheet(i,classic,ns.slice(i*g,i*g+g));if(split)for(let q=0;q<4;q++)pieces.push(quarter(i,q,m));else pieces.push(m)}return{pieces:shuffle(pieces.map(m=>rots(m)[Math.floor(Math.random()*4)])),bytes:p.length-9,layers:count,holes:count*g,classic}}
 function solveFaces(tiles){if(tiles.length!==24)fail("外枠は24枚必要です");let vv=tiles.flatMap((m,id)=>rots(m).map(mat=>({id,mat,e:edges(mat),f:marker(mat)}))),used=new Set(),faces=[];
 for(let f=0;f<6;f++){let ss=[];for(let a of vv.filter(p=>p.f===f&&!used.has(p.id)&&!p.e[0]&&!p.e[3]&&p.e[1]>0&&p.e[2]>0))for(let b of vv.filter(p=>!used.has(p.id)&&p.id!==a.id&&!p.e[0]&&!p.e[1]&&p.e[3]===-a.e[1]&&p.e[2]>0))for(let c of vv.filter(p=>!used.has(p.id)&&![a.id,b.id].includes(p.id)&&!p.e[2]&&!p.e[3]&&p.e[0]===-a.e[2]&&p.e[1]>0))for(let d of vv.filter(p=>!used.has(p.id)&&![a.id,b.id,c.id].includes(p.id)&&!p.e[1]&&!p.e[2]&&p.e[0]===-b.e[2]&&p.e[3]===-c.e[1])){let m=mat(32),ok=true;[a,b,c,d].forEach((p,q)=>p.mat.forEach((r,y)=>r.forEach((v,x)=>{if(!v)return;let X=x-1+(q%2)*16,Y=y-1+(q>>1)*16;if(X<0||X>=32||Y<0||Y>=32||m[Y][X])ok=false;else m[Y][X]=1})));if(ok&&m.flat().filter(v=>!v).length===4)ss.push({face:f,mat:m,tiles:[a,b,c,d]})}if(ss.length!==1)fail("面"+(f+1)+"の接合が一意ではありません ("+ss.length+")");let s=ss[0];s.tiles.forEach(p=>used.add(p.id));faces.push(s)}return faces}
 function readSheet(m){let a=rots(m).filter(r=>!r[0][1]&&!r[0][2]&&!r[0][4]&&r[29].every(Boolean)&&r.every(row=>row[0]&&row[29]));if(a.length!==1)fail("内部ピースの向きが不明です");m=a[0];let index=0;for(let i=0;i<7;i++)if(!m[0][7+i])index|=1<<i;let classic=!m[0][16],values=[],holes=[],expected=sheet(index,classic,[]);for(let[gx,gy]of groups(classic)){let found=[];for(let n=0;n<16;n++){let x=3+gx*5+(n&3),y=3+gy*5+(n>>2);if(!m[y][x])found.push(n);expected[y][x]=1}if(found.length!==1)fail("空洞が破損しています");let n=found[0],x=3+gx*5+(n&3),y=3+gy*5+(n>>2);expected[y][x]=0;values.push(n);holes.push([x,y])}if(expected.some((r,y)=>r.some((v,x)=>v!==m[y][x])))fail("規格外の空白があります");return{index,classic,values,holes,mat:m}}
@@ -297,7 +297,7 @@ function randomTabs(count){
 }
 function socketFaceBody(N,refs,mounts=[],face=-1){
  const m=mat(N,1),k=(N-4)/40;
- socketRefs(N).forEach(([x,y],i)=>{let n=refs[i];m[y+(n>>2)][x+(n&3)]=0});
+ socketRefs(N).forEach(([x,y],i)=>{let n=refs[i];if(n!==null)m[y+(n>>2)][x+(n&3)]=0});
  if(face===0||face===1)for(const mount of mounts){
   let x=face===0?mount.column:N-1-mount.column,t=face===0?mount.tabs.right:mount.tabs.left;
   for(const y of t)for(let j=0;j<k;j++)m[2+y*k+j][x]=0
@@ -319,13 +319,16 @@ function makeSocketSheet(body,tabs,split,pool){
  const mask=(a,half)=>a.filter(y=>Math.floor(y/20)===half).reduce((n,y)=>n|(1<<(y%20-4)),0);
  return tileSet(body,Array.from({length:4},()=>take(pool)),[[0,0],[mask(tabs.right,0),mask(tabs.right,1)],[0,0],[mask(tabs.left,0),mask(tabs.left,1)]])
 }
-function generateSocket(s,t="text",classic=false,split=true){
+function generateSocket(s,t="text",classic=false,split=true,direct=false){
  let p=packet(s,t),ns=Array.from(p).flatMap(b=>[b>>4,b&15]),g=classic?4:25,count=classic?11:Math.ceil(ns.length/g);
  if(ns.length>count*g||count>MAX)fail("容量上限です");
  const k=socketK(count),N=socketN(k),refs=randomReferences(),tabs=randomTabs(count),columns=slotColumns(N,count),mounts=tabs.map((tabs,i)=>({tabs,column:columns[i]}));
+ // v4: six faces directly carry the first six payload bytes. No relative offsets.
+ // The original packet header remains in the first 18 interior symbols.
+ if(direct){const data=ns.slice(18,30);for(let f of axisFaces){refs[f]=Array(16).fill(null);refs[f][0]=data.shift()??0;refs[f][15]=data.shift()??0}ns=ns.slice(0,18).concat(ns.slice(30))}
  const cube=makeCube(refs.map((ref,i)=>socketFaceBody(N,ref,mounts,i))),pieces=cube.tiles.slice(),pool=profilePool([3,4,5]);
  for(let i=0;i<count;i++){
-  const values=Array.from({length:g},(_,j)=>offsetHole(ns[i*g+j]||0,referenceAt(refs,i*g+j),1));
+  const values=Array.from({length:g},(_,j)=>direct?(ns[i*g+j]||0):offsetHole(ns[i*g+j]||0,referenceAt(refs,i*g+j),1));
   pieces.push(...makeSocketSheet(socketSheetBody(classic,values),tabs[i],split,pool))
  }
  return {pieces:shuffle(pieces.map(m=>rots(m)[Math.floor(Math.random()*4)])),bytes:p.length-9,layers:count,holes:count*g,classic,geometry:true,socket:true}
@@ -356,7 +359,7 @@ function readSocketCube(tiles){
  if(tiles.length!==24||tiles.some(m=>m.length!==tiles[0].length))fail("同じ格子の外枠24枚が必要です");
  const cube=solveCube(tiles,true),N=cube.faces[0].mat.length-2,k=(N-4)/40;
  if(!Number.isInteger(k)||k<1||k>4)fail("外壁の格子が不正です");
- const refs=[],mountSides=[new Map(),new Map()];
+ const refs=[],mountSides=[new Map(),new Map()];let direct=null;
  for(const f of cube.faces){
   // Remove only known cube-edge notches from the aperture search.
   // The complete original contour is checked again below.
@@ -364,10 +367,11 @@ function readSocketCube(tiles){
   const body=f.mat.slice(1,N+1).map((r,y)=>r.slice(1,N+1).map((v,x)=>v||!blank[y+1][x+1]?1:0)),ref=[],holeSet=new Set();
   for(const [x,y] of socketRefs(N)){
    const holes=[];for(let i=0;i<16;i++)if(!body[y+(i>>2)][x+(i&3)])holes.push(i);
-   if(holes.length!==1)fail("外壁の基準空洞が不正です");
-   ref.push(holes[0]);holeSet.add((y+(holes[0]>>2))*N+x+(holes[0]&3))
+   if(holes.length>1)fail("外壁のデータ空洞が不正です");
+   ref.push(holes.length?holes[0]:null);if(holes.length)holeSet.add((y+(holes[0]>>2))*N+x+(holes[0]&3))
   }
-  refs.push(ref);
+  const newFormat=ref.every((n,i)=>(i===0||i===15)?n!==null:n===null),oldFormat=ref.every(n=>n!==null);
+  if(!newFormat&&!oldFormat||direct!==null&&direct!==newFormat)fail("外壁の読み取り形式が混在しています");direct=newFormat;refs.push(ref);
   for(let x=0;x<N;x++){
    const ys=[];for(let y=0;y<N;y++)if(!body[y][x]&&!holeSet.has(y*N+x))ys.push(y);
    if(!ys.length)continue;
@@ -389,14 +393,16 @@ function readSocketCube(tiles){
   const [a,b,c]=f.tiles;
   const expected=tileSet(socketFaceBody(N,refs[f.face],mounts,f.face),[a.e[1],a.e[2],b.e[2],c.e[1]],f.sides);
   if(f.tiles.some((t,q)=>t.mat.some((r,y)=>r.some((v,x)=>v!==expected[q][y][x]))))fail("外壁の輪郭が不正です");
-  f.references=refs[f.face];f.referenceHoles=socketRefs(N).map(([x,y],i)=>[x+1+(refs[f.face][i]&3),y+1+(refs[f.face][i]>>2)]);
+  f.references=refs[f.face];f.referenceHoles=socketRefs(N).map(([x,y],i)=>refs[f.face][i]===null?null:[x+1+(refs[f.face][i]&3),y+1+(refs[f.face][i]>>2)]);
+  f.dataHoles=direct?[0,15].map(i=>({x:f.referenceHoles[i][0],y:f.referenceHoles[i][1],value:refs[f.face][i],group:i})):[];
+  if(direct)f.referenceHoles=[];
   f.socketHoles=[];
   if(f.face<2)for(let i=0;i<mounts.length;i++){
    const m=mounts[i],col=f.face===0?m.column:N-1-m.column,ys=f.face===0?m.tabs.right:m.tabs.left;
    for(const y of ys)f.socketHoles.push({sheet:i,x:col+1,y:2+y*k+1,h:k})
   }
  }
- return {faces:cube.faces,refs,mounts,N,k}
+ return {faces:cube.faces,refs,mounts,N,k,direct}
 }
 function solveSocket(pieces){
  if(pieces.some(m=>!isOuter(m)&&![22,42].includes(m.length))||pieces.some(m=>m.length===18))fail("異なる規格のピースが混在しています");
@@ -414,9 +420,12 @@ function solveSocket(pieces){
   byTabs.delete(key);return {...sh,index,mount}
  });
  if(byTabs.size||sheets.some(sh=>sh.classic!==sheets[0].classic)||sheets[0].classic&&sheets.length!==11)fail("内部板の配置が不正です");
- const encoded=sheets.flatMap(sh=>sh.values),n=encoded.map((value,i)=>offsetHole(value,referenceAt(cube.refs,i),-1)),a=Uint8Array.from(Array.from({length:Math.floor(n.length/2)},(_,i)=>n[i*2]*16+n[i*2+1]));
- return {faces:cube.faces,sheets,holes:n.length,referenceCount:96,geometry:true,socket:true,mounts:cube.mounts,grid:cube.N,gridScale:cube.k,
- readings:encoded.map((value,i)=>({face:axisFaces[i%6],referenceIndex:Math.floor(i/6)<12?Math.floor(i/6):12+(Math.floor(i/6)-12)%4,reference:referenceAt(cube.refs,i),position:value,value:n[i]})),...unpack(a)}
+ const encoded=sheets.flatMap(sh=>sh.values);
+ const exterior=axisFaces.flatMap(f=>[cube.refs[f][0],cube.refs[f][15]]);
+ const n=cube.direct?encoded.slice(0,18).concat(exterior,encoded.slice(18)):encoded.map((value,i)=>offsetHole(value,referenceAt(cube.refs,i),-1));
+ const a=Uint8Array.from(Array.from({length:Math.floor(n.length/2)},(_,i)=>n[i*2]*16+n[i*2+1]));
+ return {faces:cube.faces,sheets,holes:encoded.length,referenceCount:cube.direct?0:96,outerDataCount:cube.direct?12:0,direct:cube.direct,geometry:true,socket:true,mounts:cube.mounts,grid:cube.N,gridScale:cube.k,
+ readings:cube.direct?encoded.map((value,i)=>({sheet:Math.floor(i/sheets[0].holes.length),hole:i%sheets[0].holes.length,position:value,value})):encoded.map((value,i)=>({face:axisFaces[i%6],referenceIndex:Math.floor(i/6)<12?Math.floor(i/6):12+(Math.floor(i/6)-12)%4,reference:referenceAt(cube.refs,i),position:value,value:n[i]})),...unpack(a)}
 }
 
 const CORPUS=["The following report examines the behavior of coupled systems under changing boundary conditions. The measurements are interpreted as observations rather than direct evidence of a particular physical mechanism. A consistent description requires the separation of experimental assumptions from the quantities that are actually recorded.","The theoretical framework considers the relationship between energy transport, material response, and the stability of a controlled environment. Each section develops an independent model and describes the conditions under which its conclusions may no longer apply. The objective is to establish a reproducible method of analysis.","A comparative investigation is proposed to evaluate the sensitivity of the model to variations in initial parameters. The results should be considered in the context of uncertainty, instrument resolution, and the limitations of the available computational resources.","Future work will examine alternative representations of the same experimental system. Geometrical methods may provide a convenient means of organizing information while preserving the distinction between measured quantities and their interpretation. This is a fictional research narrative prepared for a demonstration."];
@@ -467,7 +476,7 @@ function makeCover(cover){
 function requirements(bytes,classic=false,language="en",split=false,geometry=false){
  const layers=classic?11:Math.ceil((bytes+9)*2/25);
  if(!Number.isInteger(bytes)||bytes<1||bytes>(classic?13:1591))return null;
- if(geometry==="socket"){const k=socketK(layers),N=socketN(k),outerCells=6*N*N-96-6*k*layers,innerCells=layers*(1600-(classic?4:25)+6),cells=outerCells+innerCells;return {layers,pages:24+layers*(split?4:1),cells,slots:language==="ja"?cells:outerCells*2+innerCells*2,outerCells,innerCells}}
+ if(geometry==="socket"||geometry==="direct"){const k=socketK(layers),N=socketN(k),outerCells=6*N*N-(geometry==="direct"?12:96)-6*k*layers,innerCells=layers*(1600-(classic?4:25)+6),cells=outerCells+innerCells;return {layers,pages:24+layers*(split?4:1),cells,slots:language==="ja"?cells:outerCells*2+innerCells*2,outerCells,innerCells}}
  if(geometry){let outerCells=24*256-96,innerCells=layers*(1296-(classic?4:25))+1,cells=outerCells+innerCells;return {layers,pages:24+layers*(split?4:1),cells,slots:language==="ja"?cells:outerCells*3+innerCells*2,outerCells,innerCells}}
  const outerCells=24*256-6*4;
  let innerCells=0;
