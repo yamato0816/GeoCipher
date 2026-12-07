@@ -75,3 +75,17 @@ for(const language of ["en","ja"]){
  }
 }
 console.log("Body-only pages and exact fitted page margins verified.");
+
+for(const language of ["en","ja"]){
+ for(const classic of [false,true]){
+  const g=C.generate("HELLO VIVANT","text",classic,true),req=C.requirements(g.bytes,classic,language,true);
+  assert.equal(req.pages,g.pieces.length);assert.equal(req.cells,g.pieces.reduce((n,m)=>n+m.flat().filter(Boolean).length,0));
+  const doc=C.parseDocument(C.pdf(g.pieces,"","",{language})),result=C.solve(doc.pieces);
+  assert.equal(result.text,"HELLO VIVANT");assert(result.sheets.every(s=>s.parts.length===4));
+  const k=doc.pieces.findIndex(m=>m.length===17);
+  assert.throws(()=>C.solve(doc.pieces.filter((m,i)=>i!==k)));
+  assert.throws(()=>C.solve([...doc.pieces,doc.pieces[k]]));
+  assert(doc.previews.some(p=>p.pageWidth===262.2&&p.pageHeight===294.5));
+ }
+}
+console.log("Split internal sheet geometry, character counts and missing/duplicate rejection verified.");
