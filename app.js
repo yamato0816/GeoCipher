@@ -150,7 +150,7 @@ function updateStatus(){
  root.dataset.state=complete?"complete":loaded?"working":"idle";
  $("skipPlayback").disabled=!loaded||complete;
  $("decodeState").textContent=complete?"解読成功":loaded?(paused?"一時停止":"解析・組み立て中"):"PDFを待機中";
- $("decodeHeading").textContent=complete?"データの復元が完了しました":loaded?["文書から形状を抽出","6面のジグソーを接合","立方体の外枠を組み立て","内部板を配置・接合","穴からデータを読み取り"][stage]:"図形から情報を復元する";
+ $("decodeHeading").textContent=complete?"データの復元が完了しました":loaded?["文書から形状を抽出","輪郭を3D化・6面を接合","立方体の外枠を組み立て","内部板を配置・接合","穴からデータを読み取り"][stage]:"図形から情報を復元する";
  const pct=loaded?Math.round((stage+progress)*20):0;
  $("decodeProgress").value=complete?100:pct;$("progressValue").textContent=(complete?100:pct)+"%";
  $("pieceCount").textContent=loaded?String(pieces.length):"—";
@@ -163,7 +163,7 @@ function draw(){
  updateStatus();
  const inModel=!!solution&&stage>0;
  canvas.hidden=inModel;modelCanvas.hidden=!inModel;$("modelStatus").hidden=!inModel;$("inventoryLabel").hidden=!inModel||stage===4;
- for(const id of ["shellMode","zoomIn","zoomOut"])$(id).disabled=!inModel||!renderer;
+ for(const id of ["shellMode","zoomIn","zoomOut"])$(id).disabled=!inModel||!renderer||stage===1;
  if(inModel){
   if(!renderer){$("modelStatus").textContent="3D描画を利用できません："+modelError+"。PDFの復号・OBJ保存は利用できます。";return}
   try{let frame=renderer.render(solution,stage,progress,yaw,pitch,zoom,opaque,stage===1?pageLayout().flatMap(g=>g.items.map(o=>({m:o.m,x:o.x/width,y:o.y/height,w:o.w/width,h:o.h/height}))):null);
